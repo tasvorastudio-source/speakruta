@@ -6,16 +6,22 @@
 //
 // IMPORTANTE: todo el análisis (si una respuesta tiene sentido, palabras en español,
 // tiempos verbales, dificultad adaptativa, guías personalizadas…) lo hace la IA.
-// NO hay modo local ni respuestas prefabricadas: sin ANTHROPIC_API_KEY devuelve el
+// NO hay modo local ni respuestas prefabricadas: sin ninguna clave devuelve el
 // error `missing_api_key` y la app se lo explica al usuario.
 //
-// Variables de entorno (secretos en Cloudflare, NUNCA en el frontend):
-//   ANTHROPIC_API_KEY   (obligatoria)
+// Dos motores de IA activos con LAS MISMAS instrucciones y el mismo JSON de salida.
+// Se elige solo por variables de entorno (secretos en Cloudflare, NUNCA en el frontend):
+//   GEMINI_API_KEY      -> usa Google Gemini (gemini-2.5-flash)   [tiene prioridad si existe]
+//   ANTHROPIC_API_KEY   -> usa Anthropic (claude-haiku-5-5)       [si no hay GEMINI_API_KEY]
+//   GEMINI_MODEL        (opcional, por defecto gemini-2.5-flash)
 //   ANTHROPIC_MODEL     (opcional, por defecto claude-haiku-5-5)
+// Para cambiar de motor: borra una clave y pon la otra. No hay que tocar código.
 // ─────────────────────────────────────────────────────────────
 
 const API_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = 'claude-haiku-5-5';
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
 const LEVELS = ['base', 'medio', 'avanzado'];
 const STATUSES = ['ok', 'fix', 'miss'];
 const DIFFICULTY = ['up', 'same', 'down'];
@@ -429,6 +435,75 @@ async function askClaude(env, { system, user, maxTokens, temperature }) {
   throw new HttpError(502, 'upstream_error');
 }
 
+// ── llamada a Google Gemini (mismo contrato que askClaude: devuelve texto JSON) ──
+async function askGemini(env, { system, user, maxTokens, temperature }) {
+  const key = String(env.GEMINI_API_KEY || '').trim();
+  if (!key) throw new HttpError(500, 'missing_api_key');
+  const model = String(env.GEMINI_MODEL || '').trim() || GEMINI_DEFAULT_MODEL;
+  const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`;
+
+  // Opciones que algunos modelos pueden rechazar: se quitan una a una si la API protesta.
+  const opts = { temperature: true, thinking: true };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const generationConfig = { maxOutputTokens: maxTokens, responseMimeType: 'application/json' };
+    if (opts.temperature) generationConfig.temperature = temperature;
+    // Sin "pensar": gemini-2.5-flash gastaría el presupuesto de salida en razonar y cortaría el JSON.
+    if (opts.thinking) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    const payload = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: 'user', parts: [{ text: user }] }],
+      generationConfig,
+    };
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 28000);
+    let res;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(payload),
+      });
+    } catch {
+      throw new HttpError(504, 'upstream_timeout');
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (res.ok) {
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const text = parts.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('');
+      if (!text.trim()) throw bad(); // bloqueado por seguridad o vacío: runTask reintenta una vez
+      return text;
+    }
+    const errText = await res.text().catch(() => '');
+    if (res.status === 400) {
+      if (opts.thinking && /thinking/i.test(errText)) {
+        opts.thinking = false;
+        continue;
+      }
+      if (opts.temperature && /temperature/i.test(errText)) {
+        opts.temperature = false;
+        continue;
+      }
+      // Gemini devuelve 400 (API_KEY_INVALID) cuando la clave no es válida
+      if (/api[_ ]?key/i.test(errText)) throw new HttpError(502, 'upstream_auth');
+    }
+    if (res.status === 401 || res.status === 403) throw new HttpError(502, 'upstream_auth');
+    if (res.status === 429) throw new HttpError(429, 'rate_limited');
+    throw new HttpError(502, 'upstream_error');
+  }
+  throw new HttpError(502, 'upstream_error');
+}
+
+// Elige el motor SOLO por variables de entorno: GEMINI_API_KEY (prioridad) o ANTHROPIC_API_KEY.
+function askModel(env, args) {
+  if (String(env.GEMINI_API_KEY || '').trim()) return askGemini(env, args);
+  return askClaude(env, args); // sin ANTHROPIC_API_KEY lanza missing_api_key
+}
+
 export function parseJsonLoose(text) {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
@@ -445,7 +520,7 @@ async function runTask(env, task, body) {
   let lastError;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const text = await askClaude(env, {
+      const text = await askModel(env, {
         system: built.system,
         user: built.user,
         maxTokens: task.maxTokens,
