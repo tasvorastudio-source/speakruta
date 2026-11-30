@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { detectEnv } from '../lib/audio';
+import { pickVoice, TUTOR_RATE } from './useSpeechSynthesis';
 
 const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
 const synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
@@ -258,9 +259,8 @@ export default function useVoiceTurn({ text, silenceMs = 1800, lang = 'en-US', o
     try {
       const u = new SpeechSynthesisUtterance(text);
       u.lang = lang;
-      u.rate = 0.95;
-      const voices = synth.getVoices();
-      const v = voices.find((x) => x.lang === lang) || voices.find((x) => x.lang.startsWith(lang.slice(0, 2)));
+      u.rate = TUTOR_RATE;
+      const v = pickVoice(lang); // voces naturales primero
       if (v) u.voice = v;
       u.onend = end;
       u.onerror = end;

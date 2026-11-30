@@ -22,6 +22,7 @@ const API_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = 'claude-haiku-5-5';
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
+const GEMINI_FALLBACK_MODEL = 'gemini-2.0-flash';
 const LEVELS = ['base', 'medio', 'avanzado'];
 const STATUSES = ['ok', 'fix', 'miss'];
 const DIFFICULTY = ['up', 'same', 'down'];
@@ -29,10 +30,11 @@ const FAULT_TYPES = ['tense', 'connector', 'spanish_word', 'grammar', 'vocabular
 const MAX_BODY_CHARS = 40000;
 
 class HttpError extends Error {
-  constructor(status, code) {
+  constructor(status, code, detail = '') {
     super(code);
     this.status = status;
     this.code = code;
+    this.detail = detail; // texto técnico opcional (p. ej. el error de Google) para depurar
   }
 }
 
@@ -436,66 +438,127 @@ async function askClaude(env, { system, user, maxTokens, temperature }) {
 }
 
 // ── llamada a Google Gemini (mismo contrato que askClaude: devuelve texto JSON) ──
+// Endpoint estándar v1beta :generateContent. Si el modelo principal falla con 400/404 (o está saturado),
+// se prueba automáticamente gemini-2.0-flash. Los parámetros opcionales que la API rechace se quitan solos.
+// Si todo falla, el error incluye `detail` con lo que respondió Google.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function geminiErrorText(raw, key) {
+  let msg = raw;
+  try {
+    const e = JSON.parse(raw)?.error;
+    if (e) msg = `${e.status ? `${e.status}: ` : ''}${e.message || raw}`;
+  } catch {
+    /* texto plano */
+  }
+  return String(msg || '').split(key).join('***').replace(/\s+/g, ' ').slice(0, 300);
+}
+
 async function askGemini(env, { system, user, maxTokens, temperature }) {
   const key = String(env.GEMINI_API_KEY || '').trim();
   if (!key) throw new HttpError(500, 'missing_api_key');
-  const model = String(env.GEMINI_MODEL || '').trim() || GEMINI_DEFAULT_MODEL;
-  const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`;
+  const primary = String(env.GEMINI_MODEL || '').trim() || GEMINI_DEFAULT_MODEL;
+  const models = primary === GEMINI_FALLBACK_MODEL ? [primary] : [primary, GEMINI_FALLBACK_MODEL];
+  const deadline = Date.now() + 30000;
+  const errors = []; // un resumen por intento fallido
+  let firstFailure = null; // código del primer fallo (el del modelo principal)
 
-  // Opciones que algunos modelos pueden rechazar: se quitan una a una si la API protesta.
-  const opts = { temperature: true, thinking: true };
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const generationConfig = { maxOutputTokens: maxTokens, responseMimeType: 'application/json' };
-    if (opts.temperature) generationConfig.temperature = temperature;
-    // Sin "pensar": gemini-2.5-flash gastaría el presupuesto de salida en razonar y cortaría el JSON.
-    if (opts.thinking) generationConfig.thinkingConfig = { thinkingBudget: 0 };
-    const payload = {
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text: user }] }],
-      generationConfig,
-    };
+  const remember = (code, status) => {
+    if (!firstFailure) firstFailure = { code, status };
+  };
 
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 28000);
-    let res;
-    try {
-      res = await fetch(url, {
-        method: 'POST',
-        signal: ctrl.signal,
-        headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify(payload),
-      });
-    } catch {
-      throw new HttpError(504, 'upstream_timeout');
-    } finally {
-      clearTimeout(timer);
-    }
+  for (const model of models) {
+    // thinkingConfig solo existe en los modelos 2.5; en 2.0 no se envía.
+    const opts = { temperature: true, thinking: /2\.5/.test(model) };
+    let retried5xx = false;
 
-    if (res.ok) {
-      const data = await res.json();
-      const parts = data?.candidates?.[0]?.content?.parts || [];
-      const text = parts.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('');
-      if (!text.trim()) throw bad(); // bloqueado por seguridad o vacío: runTask reintenta una vez
-      return text;
-    }
-    const errText = await res.text().catch(() => '');
-    if (res.status === 400) {
-      if (opts.thinking && /thinking/i.test(errText)) {
-        opts.thinking = false;
-        continue;
+    for (let attempt = 0; attempt < 5 && Date.now() < deadline; attempt++) {
+      const generationConfig = {
+        // Si no se puede desactivar el razonamiento, se deja margen para no cortar el JSON.
+        maxOutputTokens: /2\.5/.test(model) && !opts.thinking ? maxTokens + 4096 : maxTokens,
+        responseMimeType: 'application/json',
+      };
+      if (opts.temperature) generationConfig.temperature = temperature;
+      if (opts.thinking) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+      const payload = {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        generationConfig,
+      };
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 25000);
+      let res;
+      try {
+        res = await fetch(`${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent`, {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify(payload),
+        });
+      } catch {
+        errors.push(`${model}: sin respuesta (timeout o red)`);
+        remember('upstream_timeout', 504);
+        break; // pasa al siguiente modelo
+      } finally {
+        clearTimeout(timer);
       }
-      if (opts.temperature && /temperature/i.test(errText)) {
-        opts.temperature = false;
-        continue;
+
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const cand = data?.candidates?.[0];
+        const text = (cand?.content?.parts || []).map((p) => (typeof p?.text === 'string' ? p.text : '')).join('');
+        if (!text.trim()) {
+          const why = data?.promptFeedback?.blockReason || cand?.finishReason || 'respuesta vacía';
+          throw new HttpError(502, 'bad_model_output', `gemini ${model}: ${why}`); // runTask reintenta una vez
+        }
+        return text;
       }
-      // Gemini devuelve 400 (API_KEY_INVALID) cuando la clave no es válida
-      if (/api[_ ]?key/i.test(errText)) throw new HttpError(502, 'upstream_auth');
+
+      const raw = await res.text().catch(() => '');
+      const msg = geminiErrorText(raw, key);
+      const detailLine = `${model} HTTP ${res.status} ${msg}`;
+      errors.push(detailLine);
+
+      // Errores que no se arreglan cambiando de modelo: se devuelven ya, con detalle.
+      if (res.status === 401 || res.status === 403) throw new HttpError(502, 'upstream_auth', errors.join(' | '));
+      if (res.status === 429) throw new HttpError(429, 'rate_limited', errors.join(' | '));
+      if (res.status === 400 && /api[_ ]?key/i.test(raw)) throw new HttpError(502, 'upstream_auth', errors.join(' | '));
+      if (res.status === 400 && /FAILED_PRECONDITION|location is not supported|billing/i.test(raw)) {
+        throw new HttpError(502, 'upstream_precondition', errors.join(' | '));
+      }
+
+      if (res.status === 400) {
+        // Quita parámetros opcionales uno a uno (thinkingConfig, temperature) y reintenta el mismo modelo.
+        if (opts.thinking) {
+          opts.thinking = false;
+          continue;
+        }
+        if (opts.temperature) {
+          opts.temperature = false;
+          continue;
+        }
+        remember('upstream_error', 400);
+        break; // sigue fallando: prueba el modelo de respaldo
+      }
+      if (res.status === 404) {
+        remember('upstream_error', 404);
+        break; // el modelo no existe para esta clave: prueba el de respaldo
+      }
+      if (res.status >= 500) {
+        remember('upstream_error', res.status);
+        if (!retried5xx) {
+          retried5xx = true; // 500/503 suelen ser momentáneos: un reintento breve
+          await sleep(700);
+          continue;
+        }
+        break;
+      }
+      remember('upstream_error', res.status);
+      break;
     }
-    if (res.status === 401 || res.status === 403) throw new HttpError(502, 'upstream_auth');
-    if (res.status === 429) throw new HttpError(429, 'rate_limited');
-    throw new HttpError(502, 'upstream_error');
   }
-  throw new HttpError(502, 'upstream_error');
+  throw new HttpError(502, firstFailure?.code || 'upstream_error', errors.join(' | ') || 'sin detalle');
 }
 
 // Elige el motor SOLO por variables de entorno: GEMINI_API_KEY (prioridad) o ANTHROPIC_API_KEY.
@@ -555,7 +618,7 @@ export async function onRequestPost({ request, env }) {
 
     return reply(await runTask(env, task, body));
   } catch (e) {
-    if (e instanceof HttpError) return reply({ error: e.code }, e.status);
+    if (e instanceof HttpError) return reply(e.detail ? { error: e.code, detail: e.detail } : { error: e.code }, e.status);
     return reply({ error: 'internal_error' }, 500);
   }
 }
