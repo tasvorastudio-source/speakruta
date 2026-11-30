@@ -62,4 +62,13 @@ export const Users = make(
     <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6" />
   </>,
 );
-export const Bolt = make(<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />);
+export const Infinity_ = make(
+  <path d="M18.2 8.2c-3 0-4.7 3.8-6.2 3.8S8.8 8.2 5.8 8.2a3.8 3.8 0 0 0 0 7.6c3 0 4.700-3.800 6.200-3.800s3.200 3.800 6.200 3.800a3.800 3.800 0 0 0 0-7.600z" />,
+);
+export const Keyboard = make(
+  <>
+    <rect x="2.5" y="6" width="19" height="12" rx="2.5" />
+    <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
+  </>,
+);
+export const Bolt =make(<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />);

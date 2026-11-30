@@ -45,7 +45,7 @@ export const isFormspreeConfigured = () => Boolean(FORMSPREE_URL);
 /**
  * Guarda y envía un contacto.
  * @param {{source:'diagnostico'|'acceso-anticipado', channel:'email'|'whatsapp', contact:string, extra?:Record<string,string>}} p
- * @returns {Promise<{ok:boolean, synced:boolean, position:number}>}
+ * @returns {Promise<{ok:boolean, synced:boolean}>}
  */
 export async function submitContact({ source, channel, contact, extra = {} }) {
   const clean = contact.trim();
@@ -75,8 +75,7 @@ export async function submitContact({ source, channel, contact, extra = {} }) {
     write(list);
   }
 
-  const position = list.filter((e) => e.source === source).findIndex((e) => e.id === entry.id) + 1;
-  return { ok: true, synced: entry.synced, position };
+  return { ok: true, synced: entry.synced };
 }
 
 /** Reintenta enviar los contactos pendientes (se llama al abrir la app). */
@@ -94,10 +93,6 @@ export async function flushPending() {
     }
   }
   if (changed) write(list);
-}
-
-export function getWaitlistCount() {
-  return read().filter((e) => e.source === 'acceso-anticipado').length;
 }
 
 export const isValidEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());

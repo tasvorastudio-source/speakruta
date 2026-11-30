@@ -1,23 +1,21 @@
 import { useEffect, useState } from 'react';
-import { submitContact, getWaitlistCount, isValidEmail, isValidPhone } from '../lib/contacts';
+import { submitContact, isValidEmail, isValidPhone } from '../lib/contacts';
 import { PRO_PRICE } from '../config';
-import WaitlistCounter from './WaitlistCounter';
 import { Check, Close } from './Icons';
 
 const PERKS = [
-  'Todas las misiones, de Bases a Fluidez Nativa',
-  'Guías PDF y PDF de fallos en cada clase',
-  'Práctica por voz ilimitada con tu ruta personal',
+  'Sesiones ilimitadas: cada una se adapta a los fallos de la anterior',
+  'Guías PDF y PDF de fallos en cada sesión',
+  'Práctica por voz manos libres con tu ruta personal',
 ];
 
-// Plan Pro (modo validación): sin cobros, solo acceso anticipado.
-export default function ProPaywallCard({ onClose, routeLabel }) {
+// Plan Pro (modo validación): sin cobros, solo acceso anticipado. Lista privada.
+export default function ProPaywallCard({ onClose, routeLabel, nextSession, onPrivacy }) {
   const [channel, setChannel] = useState('email');
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(null);
-  const [count, setCount] = useState(getWaitlistCount);
+  const [done, setDone] = useState(false);
 
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose();
@@ -43,15 +41,14 @@ export default function ProPaywallCard({ onClose, routeLabel }) {
     }
     setError('');
     setBusy(true);
-    const res = await submitContact({
+    await submitContact({
       source: 'acceso-anticipado',
       channel,
       contact: value,
       extra: { plan: `Pro ${PRO_PRICE}`, ruta: routeLabel || '' },
     });
     setBusy(false);
-    setCount(getWaitlistCount());
-    setDone(res);
+    setDone(true);
   };
 
   return (
@@ -81,12 +78,10 @@ export default function ProPaywallCard({ onClose, routeLabel }) {
               ¡Plaza reservada!
             </h2>
             <p className="text-soft">
-              Eres el nº <strong className="text-ink">{done.position}</strong> de la lista. Te avisaremos en cuanto abramos el
-              Plan Pro. No se ha realizado ningún cobro.
+              Ya estás en nuestra lista prioritaria de acceso anticipado. Te escribiremos muy pronto para activar tu cuenta.
             </p>
-            <WaitlistCounter count={count} />
             <button type="button" onClick={onClose} className="btn-primary w-full">
-              Volver a la clase
+              Volver
             </button>
           </div>
         ) : (
@@ -94,7 +89,7 @@ export default function ProPaywallCard({ onClose, routeLabel }) {
             <header className="space-y-2 pr-8">
               <p className="chip">Plan Pro · Acceso anticipado</p>
               <h2 id="pro-title" className="text-2xl font-extrabold leading-tight">
-                Sigue con la Clase 1.2 y todas las misiones
+                Sigue con la Sesión #{nextSession} y todas las que vienen
               </h2>
             </header>
 
@@ -153,12 +148,13 @@ export default function ProPaywallCard({ onClose, routeLabel }) {
                 {busy ? 'Reservando…' : 'Activar mi plaza de acceso anticipado'}
               </button>
               <p className="text-center text-xs text-soft">
-                No se cobra nada ahora. Solo usaremos tu contacto para avisarte del lanzamiento.
+                No se cobra nada ahora. Solo usaremos tu contacto para avisarte del lanzamiento (
+                <button type="button" onClick={onPrivacy} className="font-semibold text-primary underline underline-offset-2">
+                  Política de Privacidad
+                </button>
+                ).
               </p>
             </form>
-            <div className="text-center">
-              <WaitlistCounter count={count} />
-            </div>
           </div>
         )}
       </div>

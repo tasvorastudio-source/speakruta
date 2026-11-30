@@ -1,67 +1,69 @@
 # SpeakRuta
 
 Tutor de inglés hablado, paso a paso, en **una sola pantalla dinámica** para hispanohablantes.
-React + Vite + Tailwind CSS. Sin backend. Listo para **Cloudflare Pages**.
+React + Vite + Tailwind CSS en el frontend y un **tutor IA real (Claude Haiku)** en una función de Cloudflare.
 
 ## Flujo
 
-1. **Diagnóstico por voz** (4 preguntas, sin registro) con botón «No entiendo / Ver en español» y campo editable.
-2. **Captura de email** justo antes de mostrar el diagnóstico.
-3. **Diagnóstico de puntos ciegos** + ruta calibrada de 5 misiones (sin etiquetas A1/B2).
-4. **Clase 1.1 gratis**: guía + PDF → práctica por voz guiada → evaluación + PDF de fallos.
-5. **Plan Pro (5,99 €/mes)**: lista de acceso anticipado por email o WhatsApp. No hay cobros ni Stripe.
+1. **Empezar a hablar**: conversación de 4 preguntas generadas en tiempo real por la IA según lo que dices. Modo manos libres: el tutor habla, el micro se activa solo y tu respuesta se envía tras una pausa de 1,8 s. El texto se escribe solo si pulsas «Prefiero escribir».
+2. **Email** justo antes del diagnóstico (a Formspree + respaldo local).
+3. **Diagnóstico honesto**: lo que has demostrado de verdad. Si dices poco, no se inventa ningún acierto.
+4. **Sesiones infinitas** (`Sesión #N · Tu Ruta Personal`): guía + PDF → práctica por voz → evaluación real + PDF de fallos. Cada sesión nueva se genera a partir de los fallos de la anterior.
+5. **Plan Pro (5,99 €/mes)**: lista privada de acceso anticipado por email o WhatsApp. Sin cobros ni Stripe.
 
-## Desarrollo
+## Configuración (variables de entorno)
+
+| Variable | Dónde | Para qué |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | **Secreto** de Cloudflare (nunca `VITE_`) | Clave de la API de Anthropic para el tutor IA. **Obligatoria.** |
+| `ANTHROPIC_MODEL` | Cloudflare (opcional) | Modelo a usar. Por defecto `claude-haiku-5-5`. |
+| `VITE_FORMSPREE_URL` | Variable de **build** | URL de tu formulario de Formspree. |
+| `VITE_CONTACT_EMAIL` | Variable de **build** (opcional) | Email que se muestra en la Política de Privacidad. |
+| `VITE_UNLOCK_ALL` | Variable de **build** (solo pruebas) | `true` salta el Plan Pro para probar sesiones ilimitadas. No lo actives en producción. |
+
+En Cloudflare: *Settings → Variables and Secrets*. `ANTHROPIC_API_KEY` debe ser de tipo **Secret**. Las `VITE_*` se leen al construir, así que hay que volver a desplegar tras cambiarlas.
+
+## Desplegar en Cloudflare
+
+El repositorio incluye `wrangler.jsonc` + `worker/index.js`: sirve `dist` como estáticos y atiende `POST /api/tutor`.
+
+- Build command: `npm run build`
+- Deploy command: `npx wrangler deploy`
+
+La misma lógica está en `functions/api/tutor.js`, que también funciona como Pages Function si usas un proyecto de Cloudflare Pages.
+
+> **Protege tu gasto:** `/api/tutor` solo acepta peticiones del mismo origen, pero conviene añadir una regla de *Rate limiting* en Cloudflare (Security → WAF → Rate limiting rules) sobre `/api/tutor`, y poner un límite de gasto en tu cuenta de Anthropic.
+
+## Desarrollo local
 
 ```bash
 npm install
-npm run dev
+echo "ANTHROPIC_API_KEY=tu_clave" > .dev.vars   # solo local, ya está en .gitignore
+npm run build && npx wrangler dev                # web + API en http://localhost:8787
 ```
 
-## Configurar Formspree (para recibir los contactos)
+`npm run dev` (Vite) reenvía `/api` a `wrangler dev` en el puerto 8787.
 
-Los emails del diagnóstico y los contactos del Acceso Anticipado se envían a **Formspree**
-y, siempre, se guardan también en `localStorage` como respaldo.
+## Contactos (Formspree)
 
-1. Crea un formulario gratis en <https://formspree.io> y copia su URL (`https://formspree.io/f/xxxxxxxx`).
-2. **En local:** copia `.env.example` a `.env` y rellena `VITE_FORMSPREE_URL`.
-3. **En Cloudflare Pages:** *Settings → Environment variables* → añade `VITE_FORMSPREE_URL` y vuelve a desplegar.
-
-Cada envío llega con el campo `origen` (`diagnostico` o `acceso-anticipado`), `canal` (`email` o `whatsapp`),
-`email` o `whatsapp`, y datos de contexto (ruta, frenos, plan). Si no hay conexión, el contacto queda
-pendiente y se reintenta en la siguiente visita. Sin la variable, la app funciona en modo demo (solo `localStorage`).
-
-> Nota: las variables `VITE_*` se incluyen en el código público. El endpoint de Formspree está pensado para ser público.
-
-## Desplegar gratis en Cloudflare Pages
-
-1. Sube el repo a GitHub y en Cloudflare: *Workers & Pages → Create → Pages → Connect to Git*.
-2. Framework preset: **Vite** (o manual):
-   - Build command: `npm run build`
-   - Build output directory: `dist`
-3. Añade `VITE_FORMSPREE_URL` (ver arriba) y despliega.
-
-`public/_redirects` ya incluye el fallback de SPA.
+Cada email/WhatsApp se guarda en `localStorage` como respaldo y se envía a Formspree con `origen` (`diagnostico` / `acceso-anticipado`), `canal`, `email` o `whatsapp` y datos de contexto. Si falla, se reintenta en la siguiente visita. La lista de espera es privada: no se muestra ningún contador.
 
 ## PDFs
 
-Los PDFs (guía de la clase y fallos corregidos) se generan sin librerías: se abre el diálogo de impresión
-con una maqueta A4 limpia y el usuario elige **Guardar como PDF**.
+Se descargan directamente como archivo `.pdf` (jsPDF, cargado solo cuando se pulsa el botón).
 
 ## Voz
 
-Usa la Web Speech API nativa (Chrome, Edge, Safari). Firefox no tiene reconocimiento de voz:
-ahí el usuario escribe sus respuestas.
+Web Speech API nativa (Chrome, Edge, Safari/iOS). Si el micro está bloqueado se muestra cómo activarlo según el dispositivo. Firefox no tiene reconocimiento de voz: ahí se escribe.
 
 ## Estructura
 
 ```
+functions/api/tutor.js   # cerebro IA (Claude Haiku): diagnóstico, sesiones y evaluación
+worker/index.js          # entrada del Worker (wrangler deploy)
 src/
-├── App.jsx                # pantalla única, orquesta los bloques
-├── config.js              # URL de Formspree y precio
-├── components/            # UI (diagnóstico, clase, paywall…)
-├── data/                  # preguntas, misiones, Clase 1.1, puntos ciegos
-├── hooks/                 # voz → texto, texto → voz
-├── lib/                   # análisis local, evaluación, PDFs, contactos
-└── print/print.css        # estilos A4 de los PDFs
+├── App.jsx              # pantalla única, orquesta el flujo
+├── components/          # UI
+├── hooks/               # useVoiceTurn (manos libres), useSpeechSynthesis
+└── lib/                 # tutorApi, audio, métricas, PDFs, contactos
 ```

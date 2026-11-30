@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
-import { lesson } from './data/lesson1_1';
-import { analyzeAnswers } from './lib/analyzeAnswers';
-import { evaluateLesson } from './lib/evaluateLesson';
+import { useEffect, useRef, useState } from 'react';
+import { buildAnalysis } from './lib/metrics';
+import { callTutor } from './lib/tutorApi';
+import { prepareAudio } from './lib/audio';
 import { downloadMistakesPdf, downloadStudyGuide } from './lib/pdf';
 import { flushPending } from './lib/contacts';
-import { KEYS } from './config';
+import { KEYS, UNLOCK_ALL } from './config';
+import { supportsRecognition } from './hooks/useVoiceTurn';
 
-import MissionBar from './components/MissionBar';
+import SessionBar from './components/SessionBar';
 import DiagnosisChat from './components/DiagnosisChat';
 import EmailGate from './components/EmailGate';
 import DiagnosisResult from './components/DiagnosisResult';
@@ -15,15 +16,19 @@ import StudyGuide from './components/StudyGuide';
 import GuidedPractice from './components/GuidedPractice';
 import FinalEvaluation from './components/FinalEvaluation';
 import ProPaywallCard from './components/ProPaywallCard';
+import PrivacyModal from './components/PrivacyModal';
+import TutorErrorCard from './components/TutorErrorCard';
+import { ThinkingBubble } from './components/TutorBubble';
 import { Arrow, Bolt, Globe, Lock } from './components/Icons';
 
-// Progreso de la barra superior (la Misión 1 vale el 20 %)
-const PROGRESS = { intro: 0, diagnosis: 0, email: 0, result: 2, A: 6, B: 12, C: 20 };
+// Progreso dentro de la sesión actual (la barra se reinicia en cada sesión nueva: la ruta no termina)
+const STEP_PROGRESS = { loading: 8, A: 33, B: 66, C: 100 };
+const STEP_SUB = { A: 'Paso A de C · Guía rápida', B: 'Paso B de C · Praxis por voz', C: 'Paso C de C · Evaluación' };
 
-function Intro({ onStart }) {
+function Intro({ onStart, busy }) {
   const promises = [
     { icon: <Globe />, title: 'Primero las bases', text: 'Te enseñamos las estructuras antes de pedirte que hables.' },
-    { icon: <Bolt />, title: 'Rápida y sin fallos', text: 'Voz nativa del navegador, y si hay ruido puedes escribir.' },
+    { icon: <Bolt />, title: 'Conversación real', text: 'Habla y el tutor te escucha solo, sin pulsar botones entre turnos.' },
     { icon: <Lock />, title: 'Sin trampas', text: '5,99 €/mes, cancela en 1 clic. Cero suscripciones anuales sorpresa.' },
   ];
   return (
@@ -36,12 +41,14 @@ function Intro({ onStart }) {
           <span className="text-gradient">paso a paso.</span>
         </h1>
         <p className="mx-auto max-w-md text-lg text-soft">
-          Responde 4 preguntas por voz y descubre tus 3 puntos ciegos al hablar. Sin registro para empezar.
+          Mantén una charla de 4 preguntas con tu tutor IA y descubre tus 3 puntos ciegos al hablar. Sin registro para empezar.
         </p>
-        <button type="button" onClick={onStart} className="btn-primary mx-auto w-full max-w-sm text-base">
-          Empezar mi diagnóstico <Arrow width={18} height={18} />
+        <button type="button" onClick={onStart} disabled={busy} className="btn-primary mx-auto w-full max-w-sm text-base">
+          {busy ? 'Preparando el micro…' : 'Empezar a hablar'} {!busy && <Arrow width={18} height={18} />}
         </button>
-        <p className="text-xs text-soft">Usa Chrome, Edge o Safari para hablar. También puedes escribir tus respuestas.</p>
+        <p className="text-xs text-soft">
+          Te pediremos permiso para usar el micrófono. Funciona en Chrome, Edge y Safari. También puedes escribir.
+        </p>
       </div>
       <ul className="grid gap-3 sm:grid-cols-3">
         {promises.map((p) => (
@@ -57,12 +64,28 @@ function Intro({ onStart }) {
 }
 
 export default function App() {
-  const [phase, setPhase] = useState('intro'); // intro | diagnosis | email | result | lesson
-  const [step, setStep] = useState('A'); // A | B | C
+  const [phase, setPhase] = useState('intro'); // intro | diagnosis | email | result | session
+  const [step, setStep] = useState('loading'); // loading | A | B | C
+  const [startingAudio, setStartingAudio] = useState(false);
+  const [typing, setTyping] = useState(!supportsRecognition);
+  const [micIssue, setMicIssue] = useState(null);
+
   const [analysis, setAnalysis] = useState(null);
+  const [analysisError, setAnalysisError] = useState(null);
+  const analysisPromise = useRef(null);
+  const planPromise = useRef(null);
+
+  const [sessions, setSessions] = useState([]); // resumen de sesiones ya completadas
+  const [sessionNumber, setSessionNumber] = useState(1);
+  const [plan, setPlan] = useState(null);
+  const [planError, setPlanError] = useState(null);
   const [evaluation, setEvaluation] = useState(null);
+  const [evalError, setEvalError] = useState(null);
+  const lastPractice = useRef(null);
   const [practiceKey, setPracticeKey] = useState(0);
+
   const [paywall, setPaywall] = useState(false);
+  const [privacy, setPrivacy] = useState(false);
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
 
   useEffect(() => {
@@ -84,70 +107,256 @@ export default function App() {
     setDark(next);
   };
 
-  const onDiagnosisDone = ({ answers, helps }) => {
-    setAnalysis(analyzeAnswers(answers, helps));
+  // ── Micro ────────────────────────────────────────────────
+  const startTalking = async () => {
+    setStartingAudio(true);
+    const r = await prepareAudio(); // se ejecuta dentro del clic del usuario
+    if (r.mic === 'denied' || r.mic === 'none') {
+      setMicIssue(r.mic);
+      setTyping(true);
+    } else {
+      setMicIssue(null);
+    }
+    setStartingAudio(false);
+    setPhase('diagnosis');
+  };
+
+  const fixMic = async () => {
+    const r = await prepareAudio();
+    if (r.mic === 'denied' || r.mic === 'none') {
+      setMicIssue(r.mic);
+    } else {
+      setMicIssue(null);
+      setTyping(false);
+    }
+  };
+
+  // ── Diagnóstico ──────────────────────────────────────────
+  const runAnalysis = (history) => {
+    setAnalysis(null);
+    setAnalysisError(null);
+    planPromise.current = null;
+    const p = callTutor('diagnosis_result', { history }).then((r) => buildAnalysis(r, history));
+    analysisPromise.current = p;
+    p.then(setAnalysis).catch(setAnalysisError);
+    return history;
+  };
+  const diagnosisHistory = useRef([]);
+
+  const onDiagnosisDone = (history) => {
+    diagnosisHistory.current = history;
+    runAnalysis(history);
     setPhase('email');
   };
 
-  const onPracticeDone = ({ answers }) => {
-    setEvaluation(evaluateLesson(lesson, answers));
-    setStep('C');
+  // En cuanto el diagnóstico está listo, se prepara la Sesión #1 en segundo plano.
+  const loadPlan = (n, a, past) =>
+    callTutor('lesson_plan', {
+      sessionNumber: n,
+      level: a.route.key,
+      blinds: a.blinds.map((b) => b.title),
+      previous: past.slice(-3),
+    });
+
+  useEffect(() => {
+    if (analysis && !planPromise.current) {
+      planPromise.current = loadPlan(1, analysis, []);
+      planPromise.current.catch(() => {});
+    }
+  }, [analysis]);
+
+  // ── Sesiones (evolución infinita) ────────────────────────
+  const openSession = async (n, past) => {
+    setPhase('session');
+    setStep('loading');
+    setPlan(null);
+    setPlanError(null);
+    setEvaluation(null);
+    setEvalError(null);
+    setPracticeKey((k) => k + 1);
+    try {
+      let result;
+      if (n === 1 && planPromise.current) {
+        try {
+          result = await planPromise.current;
+        } catch {
+          planPromise.current = null;
+          result = await loadPlan(n, analysis, past);
+        }
+      } else {
+        result = await loadPlan(n, analysis, past);
+      }
+      setPlan(result);
+      setStep('A');
+    } catch (e) {
+      setPlanError(e);
+    }
   };
 
-  const retry = () => {
+  const runEvaluation = (practice) => {
+    lastPractice.current = practice;
+    setEvaluation(null);
+    setEvalError(null);
+    callTutor('lesson_eval', {
+      turns: plan.turns.map(({ tutorEn, hintEn, native }) => ({ tutorEn, hintEn, native })),
+      answers: practice.answers,
+      helps: practice.helps,
+    })
+      .then(setEvaluation)
+      .catch(setEvalError);
+  };
+
+  const onPracticeDone = (practice) => {
+    setStep('C');
+    runEvaluation(practice);
+  };
+
+  const retryPractice = () => {
     setEvaluation(null);
     setPracticeKey((k) => k + 1);
     setStep('B');
   };
 
-  const route = phase === 'result' || phase === 'lesson' ? analysis?.route : null;
-  const progress = phase === 'lesson' ? PROGRESS[step] : PROGRESS[phase];
+  const nextSession = () => {
+    if (!UNLOCK_ALL) {
+      setPaywall(true);
+      return;
+    }
+    const summary = {
+      n: sessionNumber,
+      title: plan.title,
+      score: evaluation.score,
+      total: evaluation.total,
+      weak_points: evaluation.weak_points,
+      next_focus: evaluation.next_focus,
+    };
+    const past = [...sessions, summary];
+    setSessions(past);
+    setSessionNumber(sessionNumber + 1);
+    openSession(sessionNumber + 1, past);
+  };
+
+  const inSession = phase === 'session';
+  const barLabel = phase === 'result' || inSession ? '' : 'Diagnóstico';
+  const progress = inSession ? STEP_PROGRESS[step] : 0;
 
   return (
     <div className="min-h-screen">
-      <MissionBar
-        route={route}
+      <SessionBar
+        label={barLabel}
+        sessionNumber={phase === 'result' || inSession ? sessionNumber : null}
+        focus={inSession ? plan?.focus : ''}
+        sub={inSession ? STEP_SUB[step] : ''}
         progress={progress}
-        onLockedClick={() => setPaywall(true)}
         dark={dark}
         onToggleTheme={toggleTheme}
       />
 
       <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 pb-16 sm:py-10">
-        {phase === 'intro' && <Intro onStart={() => setPhase('diagnosis')} />}
+        {phase === 'intro' && <Intro onStart={startTalking} busy={startingAudio} />}
 
-        {phase === 'diagnosis' && <DiagnosisChat onComplete={onDiagnosisDone} />}
+        {phase === 'diagnosis' && (
+          <DiagnosisChat
+            onComplete={onDiagnosisDone}
+            typing={typing}
+            onTypingChange={setTyping}
+            micIssue={micIssue}
+            onFixMic={fixMic}
+          />
+        )}
 
-        {phase === 'email' && <EmailGate analysis={analysis} onDone={() => setPhase('result')} />}
+        {phase === 'email' && (
+          <EmailGate
+            getAnalysis={() => analysisPromise.current}
+            onDone={() => setPhase('result')}
+            onPrivacy={() => setPrivacy(true)}
+          />
+        )}
 
-        {phase === 'result' && <DiagnosisResult analysis={analysis} onStart={() => { setStep('A'); setPhase('lesson'); }} />}
+        {phase === 'result' &&
+          (analysis ? (
+            <DiagnosisResult analysis={analysis} onStart={() => openSession(1, [])} />
+          ) : analysisError ? (
+            <TutorErrorCard error={analysisError} onRetry={() => runAnalysis(diagnosisHistory.current)} />
+          ) : (
+            <div className="card">
+              <ThinkingBubble label="Analizando tus respuestas…" />
+            </div>
+          ))}
 
-        {phase === 'lesson' && (
+        {inSession && (
           <>
-            <LessonStepper step={step} lessonId={lesson.id} title={lesson.title} />
-            {step === 'A' && (
-              <StudyGuide lesson={lesson} onDownload={() => downloadStudyGuide(lesson)} onNext={() => setStep('B')} />
-            )}
-            {step === 'B' && (
-              <GuidedPractice key={practiceKey} lesson={lesson} support={analysis.route.support} onFinish={onPracticeDone} />
-            )}
-            {step === 'C' && evaluation && (
-              <FinalEvaluation
-                evaluation={evaluation}
-                onDownload={() => downloadMistakesPdf(lesson, evaluation, analysis)}
-                onRetry={retry}
-                onNext={() => setPaywall(true)}
-              />
+            {step === 'loading' &&
+              (planError ? (
+                <TutorErrorCard error={planError} onRetry={() => openSession(sessionNumber, sessions)} />
+              ) : (
+                <div className="card space-y-3 animate-fade-up">
+                  <ThinkingBubble label={`Preparando tu Sesión #${sessionNumber} personalizada…`} />
+                  <p className="text-sm text-soft">La IA está diseñando ejercicios para tus fallos reales.</p>
+                </div>
+              ))}
+
+            {plan && step !== 'loading' && (
+              <>
+                <LessonStepper step={step} sessionNumber={sessionNumber} title={plan.title} free={sessionNumber === 1} />
+                {step === 'A' && (
+                  <StudyGuide
+                    plan={plan}
+                    onDownload={() => downloadStudyGuide(plan, sessionNumber)}
+                    onNext={() => setStep('B')}
+                  />
+                )}
+                {step === 'B' && (
+                  <GuidedPractice
+                    key={practiceKey}
+                    plan={plan}
+                    support={Boolean(analysis?.route.support)}
+                    typing={typing}
+                    onTypingChange={setTyping}
+                    micIssue={micIssue}
+                    onFixMic={fixMic}
+                    onFinish={onPracticeDone}
+                  />
+                )}
+                {step === 'C' &&
+                  (evaluation ? (
+                    <FinalEvaluation
+                      evaluation={evaluation}
+                      sessionNumber={sessionNumber}
+                      locked={!UNLOCK_ALL}
+                      onDownload={() => downloadMistakesPdf(plan, evaluation, analysis, sessionNumber)}
+                      onRetry={retryPractice}
+                      onNext={nextSession}
+                    />
+                  ) : evalError ? (
+                    <TutorErrorCard error={evalError} onRetry={() => runEvaluation(lastPractice.current)} />
+                  ) : (
+                    <div className="card">
+                      <ThinkingBubble label="Evaluando tu sesión…" />
+                    </div>
+                  ))}
+              </>
             )}
           </>
         )}
       </main>
 
       <footer className="border-t border-line py-6 text-center text-xs text-soft">
-        © {new Date().getFullYear()} SpeakRuta · Habla inglés real, paso a paso
+        © {new Date().getFullYear()} SpeakRuta · Habla inglés real, paso a paso ·{' '}
+        <button type="button" onClick={() => setPrivacy(true)} className="underline underline-offset-2 hover:text-primary">
+          Política de Privacidad
+        </button>
       </footer>
 
-      {paywall && <ProPaywallCard routeLabel={analysis?.route.label} onClose={() => setPaywall(false)} />}
+      {paywall && (
+        <ProPaywallCard
+          routeLabel={analysis?.route.label}
+          nextSession={sessionNumber + 1}
+          onPrivacy={() => setPrivacy(true)}
+          onClose={() => setPaywall(false)}
+        />
+      )}
+      {privacy && <PrivacyModal onClose={() => setPrivacy(false)} />}
     </div>
   );
 }

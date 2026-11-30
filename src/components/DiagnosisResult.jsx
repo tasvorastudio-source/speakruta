@@ -1,18 +1,15 @@
-import { missions } from '../data/missions';
 import { Arrow, Check } from './Icons';
 
-const COLORS = {
-  berry: 'border-berry/30 bg-berry/10 text-berry',
-  coral: 'border-coral/30 bg-coral/10 text-coral',
-  sun: 'border-sun/40 bg-sun/15 text-[#a06a00] dark:text-sun',
-  sky: 'border-sky/30 bg-sky/10 text-sky',
-  mint: 'border-mint/30 bg-mint/10 text-mint',
-};
+const COLORS = [
+  'border-berry/30 bg-berry/10',
+  'border-coral/30 bg-coral/10',
+  'border-sun/40 bg-sun/15',
+];
+const TITLE_COLORS = ['text-berry', 'text-coral', 'text-[#a06a00] dark:text-sun'];
 
-// Bloque 2 · Tarjeta de diagnóstico + ruta calibrada.
+// Bloque 2 · Diagnóstico honesto: solo lo que el usuario ha demostrado de verdad.
 export default function DiagnosisResult({ analysis, onStart }) {
-  const { strength, blinds, route, observations } = analysis;
-  const m1 = missions[0].classes[route.key];
+  const { strength, blinds, route, observations, summary, limited } = analysis;
 
   return (
     <section className="space-y-5 animate-fade-up" aria-labelledby="res-title">
@@ -22,36 +19,46 @@ export default function DiagnosisResult({ analysis, onStart }) {
           <h2 id="res-title" className="mt-2 text-2xl font-extrabold sm:text-3xl">
             Tus puntos ciegos al hablar
           </h2>
-          <p className="mt-2 text-soft">
-            Esto es lo que has hecho bien y lo que vamos a mejorar. Será diferente para cada persona: esta ruta es solo tuya.
-          </p>
+          <p className="mt-2 text-soft">{summary}</p>
         </header>
 
-        <div className="flex gap-3 rounded-2xl border border-mint/30 bg-mint/10 p-4">
-          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-mint text-white">
-            <Check width={18} height={18} />
-          </span>
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-mint">Lo que ya haces bien</p>
-            <p className="font-display text-lg font-bold">{strength.title}</p>
-            <p className="text-sm text-soft">{strength.detail}</p>
+        {strength ? (
+          <div className="flex gap-3 rounded-2xl border border-mint/30 bg-mint/10 p-4">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-mint text-white">
+              <Check width={18} height={18} />
+            </span>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wide text-mint">Lo que ya haces bien</p>
+              <p className="font-display text-lg font-bold">{strength.title}</p>
+              <p className="text-sm text-soft">{strength.detail}</p>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="rounded-2xl border border-line bg-bg p-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-soft">Lo que ya haces bien</p>
+            <p className="font-display text-lg font-bold">Todavía no hay un punto fuerte que destacar</p>
+            <p className="text-sm text-soft">
+              {limited
+                ? 'Has dicho muy poco inglés en esta charla y no queremos inventarnos un acierto. Lo iremos descubriendo juntos en las primeras sesiones.'
+                : 'En esta charla no hemos visto una fortaleza clara. Las primeras sesiones nos ayudarán a encontrarla.'}
+            </p>
+          </div>
+        )}
 
         <div className="space-y-3">
           <p className="text-xs font-bold uppercase tracking-wide text-soft">Tus 3 frenos al hablar</p>
           {blinds.map((b, i) => (
-            <article key={b.id} className={`rounded-2xl border p-4 ${COLORS[b.color]}`}>
+            <article key={b.title} className={`rounded-2xl border p-4 ${COLORS[i]}`}>
               <div className="flex items-start gap-3">
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface text-sm font-extrabold text-ink">
                   {i + 1}
                 </span>
                 <div>
-                  <h3 className="font-display text-lg font-bold">{b.title}</h3>
+                  <h3 className={`font-display text-lg font-bold ${TITLE_COLORS[i]}`}>{b.title}</h3>
                   <p className="mt-1 text-sm text-ink">{b.detail}</p>
-                  <p className="mt-2 text-sm font-medium text-ink">
+                  <p className="mt-2 text-sm">
                     <span className="font-bold">Cómo lo arreglamos: </span>
-                    <span className="font-normal text-soft">{b.tip}</span>
+                    <span className="text-soft">{b.tip}</span>
                   </p>
                 </div>
               </div>
@@ -74,10 +81,11 @@ export default function DiagnosisResult({ analysis, onStart }) {
           ))}
         </ul>
         <p className="text-sm text-soft">
-          Misión 1 en <strong className="text-ink">{m1} clases</strong>. Empezamos por la Clase 1.1, que ya trabaja tu primer freno.
+          Tu <strong className="text-ink">Sesión #1</strong> se genera ahora para trabajar justo estos frenos. Y cada sesión nueva
+          se adaptará a los fallos que cometas: tu ruta no se acaba.
         </p>
         <button type="button" onClick={onStart} className="btn-primary w-full text-base">
-          Empezar la Clase 1.1 (gratis) <Arrow width={18} height={18} />
+          Empezar mi Sesión #1 (gratis) <Arrow width={18} height={18} />
         </button>
       </div>
     </section>

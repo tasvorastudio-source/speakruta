@@ -2,11 +2,16 @@
 // CONFIGURACIÓN CENTRAL DE SPEAKRUTA
 // ─────────────────────────────────────────────────────────────
 
-// URL de tu formulario de Formspree. Se lee de la variable de entorno
-// VITE_FORMSPREE_URL (ver .env.example y README.md).
-// Ejemplo: https://formspree.io/f/abcdwxyz
+// URL de tu formulario de Formspree (variable de entorno VITE_FORMSPREE_URL).
 // Si está vacía, los contactos solo se guardan en localStorage.
 export const FORMSPREE_URL = (import.meta.env.VITE_FORMSPREE_URL || '').trim();
+
+// Email de contacto que se muestra en la Política de Privacidad (opcional).
+export const CONTACT_EMAIL = (import.meta.env.VITE_CONTACT_EMAIL || '').trim();
+
+// Solo para probar: con VITE_UNLOCK_ALL=true se saltan el Plan Pro y se pueden
+// encadenar sesiones ilimitadas. En producción déjalo sin definir.
+export const UNLOCK_ALL = import.meta.env.VITE_UNLOCK_ALL === 'true';
 
 export const PRO_PRICE = '5,99 €/mes';
 

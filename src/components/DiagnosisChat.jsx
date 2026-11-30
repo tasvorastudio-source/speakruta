@@ -1,33 +1,51 @@
-import { useState } from 'react';
-import { diagnosticQuestions } from '../data/diagnosticQuestions';
-import TutorBubble from './TutorBubble';
-import LifeSaverButton from './LifeSaverButton';
-import VoiceInput from './VoiceInput';
+import { useEffect, useRef, useState } from 'react';
+import { callTutor } from '../lib/tutorApi';
+import ConversationTurn from './ConversationTurn';
+import { ThinkingBubble } from './TutorBubble';
+import TutorErrorCard from './TutorErrorCard';
+import MicHelp from './MicHelp';
 
-const TOTAL = diagnosticQuestions.length;
+const TOTAL = 4;
 
-// Bloque 1 · Charla de diagnóstico (4 preguntas, sin pedir datos).
-export default function DiagnosisChat({ onComplete }) {
-  const [i, setI] = useState(0);
-  const [answers, setAnswers] = useState([]);
-  const [helps, setHelps] = useState([]);
-  const [text, setText] = useState('');
-  const [open, setOpen] = useState(false);
-  const q = diagnosticQuestions[i];
+// Bloque 1 · Diagnóstico dinámico: cada pregunta la genera la IA según lo que acabas de decir.
+export default function DiagnosisChat({ onComplete, typing, onTypingChange, micIssue, onFixMic }) {
+  const [history, setHistory] = useState([]); // [{q, a, help}]
+  const [question, setQuestion] = useState(null); // {en, es, tip}
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const startedRef = useRef(false);
 
-  const next = (answer) => {
-    const a = [...answers, answer.trim()];
-    const h = [...helps, open];
-    if (i + 1 === TOTAL) {
-      onComplete({ answers: a, helps: h });
+  const fetchQuestion = async (h) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const q = await callTutor('diagnosis_turn', { history: h });
+      setQuestion(q);
+      setLoading(false);
+    } catch (e) {
+      setError(e);
+    }
+  };
+
+  useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    fetchQuestion([]);
+  }, []);
+
+  const answer = (a, help) => {
+    const h = [...history, { q: question.en, a, help }];
+    if (h.length >= TOTAL) {
+      onComplete(h);
       return;
     }
-    setAnswers(a);
-    setHelps(h);
-    setI(i + 1);
-    setText('');
-    setOpen(false);
+    setHistory(h);
+    setQuestion(null);
+    fetchQuestion(h);
   };
+
+  const n = Math.min(history.length + 1, TOTAL);
+  const lastAnswer = history[history.length - 1]?.a;
 
   return (
     <section className="card space-y-5 animate-fade-up" aria-labelledby="diag-title">
@@ -37,31 +55,42 @@ export default function DiagnosisChat({ onComplete }) {
             Charla de diagnóstico
           </h2>
           <span className="chip">
-            Pregunta {i + 1} de {TOTAL}
+            Pregunta {n} de {TOTAL}
           </span>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={i + 1} aria-valuemin={1} aria-valuemax={TOTAL}>
+        <div className="h-2 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={n} aria-valuemin={1} aria-valuemax={TOTAL}>
           <div
             className="h-full rounded-full transition-all duration-500"
-            style={{ width: `${((i + 1) / TOTAL) * 100}%`, backgroundImage: 'linear-gradient(90deg,#5B3DF5,#2BA8FF)' }}
+            style={{ width: `${(n / TOTAL) * 100}%`, backgroundImage: 'linear-gradient(90deg,#5B3DF5,#2BA8FF)' }}
           />
         </div>
+        <p className="text-sm text-soft">Habla con naturalidad en inglés. No hay respuestas malas: así detectamos lo que de verdad necesitas.</p>
       </header>
 
-      <div key={q.id} className="space-y-5">
-        <TutorBubble en={q.en} />
-        <p className="text-sm text-soft">💡 {q.tip}</p>
-        <LifeSaverButton es={q.es} open={open} onOpen={() => setOpen(true)} />
-        <VoiceInput
-          value={text}
-          onChange={setText}
-          onSubmit={() => next(text)}
-          submitLabel={i + 1 === TOTAL ? 'Ver mi diagnóstico' : 'Siguiente pregunta'}
-        />
-        <button type="button" onClick={() => next('')} className="mx-auto block text-sm text-soft underline-offset-4 hover:text-primary hover:underline">
-          Prefiero saltar esta pregunta
-        </button>
-      </div>
+      {error ? (
+        <TutorErrorCard error={error} onRetry={() => fetchQuestion(history)} />
+      ) : loading || !question ? (
+        <div className="space-y-4">
+          {lastAnswer && (
+            <p className="ml-auto max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-3 text-white animate-fade-up">{lastAnswer}</p>
+          )}
+          <ThinkingBubble label={history.length ? 'El tutor está pensando tu siguiente pregunta…' : 'El tutor se está preparando…'} />
+          {micIssue && <MicHelp reason={micIssue} onRetry={onFixMic} />}
+        </div>
+      ) : (
+        <div key={history.length}>
+          <ConversationTurn
+            tutorEn={question.en}
+            tutorEs={question.es}
+            mid={question.tip ? <p className="text-sm text-soft">💡 {question.tip}</p> : null}
+            typing={typing}
+            onTypingChange={onTypingChange}
+            onAnswer={answer}
+            micIssue={micIssue}
+            onFixMic={onFixMic}
+          />
+        </div>
+      )}
     </section>
   );
 }

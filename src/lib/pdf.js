@@ -1,68 +1,201 @@
-import printCss from '../print/print.css?raw';
+// PDFs A4 que se descargan directamente como archivo .pdf (jsPDF, sin diálogo de impresión).
+// jsPDF se carga bajo demanda para no engordar la carga inicial de la web.
 
-const esc = (s = '') =>
-  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const BRAND = [91, 61, 245];
+const INK = [18, 20, 43];
+const SOFT = [91, 96, 130];
+const LINE = [227, 229, 242];
+const BERRY = [232, 51, 109];
+const MINT = [11, 159, 122];
+const SUN = [255, 182, 39];
 
-const today = () => new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+// Las fuentes estándar de PDF solo admiten Latin-1: se normalizan comillas/guiones y se quita el resto.
+const clean = (s = '') =>
+  String(s)
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[–—]/g, '-')
+    .replace(/…/g, '...')
+    .replace(/[→➔]/g, '->')
+    .replace(/[^\n -~¡-ÿ]/g, '')
+    .trim();
 
-const header = (label) =>
-  `<div class="hdr"><span class="brand">SpeakRuta</span><span class="meta">${esc(label)}<br/>${today()}</span></div>`;
+async function createBuilder(label) {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = 210;
+  const H = 297;
+  const M = 15;
+  const CW = W - 2 * M;
+  const BOTTOM = H - 18;
+  const MM = 0.3528; // 1 pt en mm
+  let y = M;
 
-const footer = () =>
-  `<div class="foot">SpeakRuta · Habla inglés real, paso a paso · Sin suscripciones trampa</div>`;
+  const newPage = () => {
+    doc.addPage();
+    y = M;
+  };
+  const need = (h) => {
+    if (y + h > BOTTOM) newPage();
+  };
 
-/** Abre el diálogo de impresión (Guardar como PDF) con el HTML A4 dado. */
-export function printHtml(body, title) {
-  const iframe = document.createElement('iframe');
-  iframe.setAttribute('aria-hidden', 'true');
-  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
-  document.body.appendChild(iframe);
-  const doc = iframe.contentWindow.document;
-  doc.open();
-  doc.write(
-    `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${printCss}</style></head><body>${body}</body></html>`,
-  );
-  doc.close();
-  setTimeout(() => {
-    try {
-      iframe.contentWindow.focus();
-      iframe.contentWindow.print();
-    } finally {
-      setTimeout(() => iframe.remove(), 60000);
+  const header = () => {
+    doc.setFillColor(...BRAND);
+    doc.roundedRect(M, M, CW, 14, 3, 3, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('SpeakRuta', M + 5, M + 9.3);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    const date = new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
+    doc.text(clean(`${label} · ${date}`), W - M - 5, M + 9, { align: 'right' });
+    y = M + 22;
+  };
+
+  const text = (s, { size = 10.5, bold = false, color = INK, gap = 1.5, x = M, w = CW } = {}) => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(size);
+    doc.setTextColor(...color);
+    const lh = size * MM * 1.4;
+    for (const l of doc.splitTextToSize(clean(s), w)) {
+      need(lh);
+      doc.text(l, x, y + size * MM);
+      y += lh;
     }
-  }, 300);
+    y += gap;
+  };
+
+  const h1 = (s) => text(s, { size: 19, bold: true, gap: 2 });
+  const h2 = (s) => {
+    need(14);
+    y += 3;
+    text(s, { size: 12.5, bold: true, color: BRAND, gap: 2 });
+  };
+
+  const box = (s, { fill = [250, 249, 255], stroke = BRAND } = {}) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    const lh = 10 * MM * 1.4;
+    const lines = doc.splitTextToSize(clean(s), CW - 8);
+    const h = lines.length * lh + 6;
+    need(h + 3);
+    doc.setFillColor(...fill);
+    doc.setDrawColor(...stroke);
+    doc.setLineWidth(0.4);
+    doc.setLineDashPattern([1.5, 1.5], 0);
+    doc.roundedRect(M, y, CW, h, 2.5, 2.5, 'FD');
+    doc.setLineDashPattern([], 0);
+    doc.setTextColor(...INK);
+    lines.forEach((l, i) => doc.text(l, M + 4, y + 3 + 10 * MM + i * lh));
+    y += h + 3;
+  };
+
+  // cols: [{label, w (fracción del ancho)}]; rows: [[{t, bold, color} | string]]
+  const table = (cols, rows) => {
+    const pad = 2.2;
+    const size = 9.5;
+    const lh = size * MM * 1.4;
+    const widths = cols.map((c) => c.w * CW);
+
+    const drawRow = (cells, head) => {
+      const wrapped = cells.map((c, i) => {
+        const cell = typeof c === 'string' ? { t: c } : c;
+        doc.setFont('helvetica', head || cell.bold ? 'bold' : 'normal');
+        doc.setFontSize(size);
+        return { cell, lines: doc.splitTextToSize(clean(cell.t), widths[i] - 2 * pad) };
+      });
+      const h = Math.max(...wrapped.map((w) => w.lines.length)) * lh + 2 * pad;
+      if (y + h > BOTTOM) {
+        newPage();
+        if (!head) drawRow(cols.map((c) => c.label), true);
+      }
+      let x = M;
+      wrapped.forEach((w, i) => {
+        if (head) {
+          doc.setFillColor(240, 238, 255);
+          doc.rect(x, y, widths[i], h, 'F');
+        }
+        doc.setDrawColor(...LINE);
+        doc.setLineWidth(0.25);
+        doc.rect(x, y, widths[i], h);
+        doc.setFont('helvetica', head || w.cell.bold ? 'bold' : 'normal');
+        doc.setFontSize(size);
+        doc.setTextColor(...(head ? BRAND : w.cell.color || INK));
+        w.lines.forEach((l, k) => doc.text(l, x + pad, y + pad + size * MM + k * lh));
+        x += widths[i];
+      });
+      y += h;
+    };
+
+    drawRow(cols.map((c) => c.label), true);
+    rows.forEach((r) => drawRow(r, false));
+    y += 4;
+  };
+
+  const ruledLines = (n) => {
+    for (let i = 0; i < n; i++) {
+      need(9);
+      doc.setDrawColor(...SOFT);
+      doc.setLineWidth(0.2);
+      doc.line(M, y + 7, W - M, y + 7);
+      y += 9;
+    }
+  };
+
+  const checkboxes = (n, x, yy) => {
+    doc.setDrawColor(...BRAND);
+    doc.setLineWidth(0.4);
+    for (let i = 0; i < n; i++) doc.roundedRect(x + i * 6, yy, 3.4, 3.4, 0.6, 0.6);
+  };
+
+  const finish = (filename) => {
+    const n = doc.getNumberOfPages();
+    for (let i = 1; i <= n; i++) {
+      doc.setPage(i);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...SOFT);
+      doc.text('SpeakRuta · Habla inglés real, paso a paso · Sin suscripciones trampa', W / 2, H - 9, { align: 'center' });
+      doc.text(`${i}/${n}`, W - M, H - 9, { align: 'right' });
+    }
+    doc.save(filename);
+  };
+
+  header();
+  return { doc, text, h1, h2, box, table, ruledLines, checkboxes, finish, get y() { return y; }, set y(v) { y = v; }, need, M };
 }
 
-/** PDF 1: Guía rápida de estudio de la clase (antes de hablar). */
-export function downloadStudyGuide(lesson) {
-  const rows = lesson.structures
-    .map(
-      (s, i) => `<tr>
-        <td>${i + 1}</td>
-        <td class="en">${esc(s.en)}<br/><span style="font-weight:400;color:#5b6082">Ej.: ${esc(s.example)}</span></td>
-        <td>${esc(s.es)}</td>
-        <td class="pron">${esc(s.pron)}</td>
-      </tr>`,
-    )
-    .join('');
+/** PDF 1: Guía rápida de estudio de la sesión (antes de hablar). */
+export async function downloadStudyGuide(plan, sessionNumber) {
+  const b = await createBuilder(`Sesión #${sessionNumber} · Guía de estudio`);
+  b.h1(plan.title);
+  b.text(plan.goal, { color: SOFT, gap: 3 });
 
-  const body = `
-    ${header(`Clase ${lesson.id} · Guía de estudio`)}
-    <h1>${esc(lesson.title)}</h1>
-    <p class="sub">${esc(lesson.goal)}</p>
-    <h2>Las 5 estructuras clave</h2>
-    <table>
-      <tr><th>#</th><th>Inglés</th><th>Español</th><th>Truco de pronunciación</th></tr>
-      ${rows}
-    </table>
-    <div class="box"><strong>Cómo estudiarla (5 minutos):</strong><br/>
-      1) Lee cada estructura en voz alta 3 veces. 2) Cambia los huecos «___» por tus datos reales. 3) Vuelve a la app y habla con el tutor.</div>
-    <h2>Mini-reto: hazlas tuyas</h2>
-    ${lesson.structures
-      .map((s) => `<div class="drill"><span class="chk"></span>${esc(s.en)}<div class="line"></div></div>`)
-      .join('')}
-    ${footer()}`;
-  printHtml(body, `SpeakRuta - Guia Clase ${lesson.id}`);
+  b.h2('Las 5 estructuras clave');
+  b.table(
+    [
+      { label: '#', w: 0.06 },
+      { label: 'Inglés y ejemplo', w: 0.38 },
+      { label: 'Español', w: 0.24 },
+      { label: 'Truco de pronunciación', w: 0.32 },
+    ],
+    plan.structures.map((s, i) => [
+      String(i + 1),
+      { t: `${s.en}\nEj.: ${s.example}`, bold: true },
+      s.es,
+      { t: s.pron, color: BRAND },
+    ]),
+  );
+
+  b.box('Cómo estudiarla (5 minutos): 1) Lee cada estructura en voz alta 3 veces. 2) Cambia los huecos ___ por tus datos reales. 3) Vuelve a la app y habla con el tutor.');
+
+  b.h2('Mini-reto: hazlas tuyas');
+  plan.structures.forEach((s) => {
+    b.text(s.en, { bold: true, gap: 0 });
+    b.ruledLines(1);
+  });
+  b.finish(`SpeakRuta-Guia-Sesion-${sessionNumber}.pdf`);
 }
 
 // Convierte la frase nativa en un ejercicio de huecos (tapa la palabra más larga)
@@ -76,52 +209,50 @@ function gapFill(sentence) {
   return parts.join(' ');
 }
 
-/** PDF 2: Fallos corregidos + práctica personalizada de la clase. */
-export function downloadMistakesPdf(lesson, evaluation, analysis) {
+/** PDF 2: fallos corregidos + práctica personalizada de la sesión. */
+export async function downloadMistakesPdf(plan, evaluation, analysis, sessionNumber) {
+  const b = await createBuilder(`Sesión #${sessionNumber} · Tus fallos corregidos`);
   const fails = evaluation.rows.filter((r) => r.status !== 'ok');
-  const focus = analysis?.blinds?.[0];
 
-  const table = evaluation.rows
-    .map(
-      (r) => `<tr>
-        <td class="${r.status === 'ok' ? 'good' : 'bad'}">${esc(r.said || '(sin respuesta)')}</td>
-        <td class="en">${esc(r.native)}</td>
-        <td>${r.status === 'ok' ? '✔ ' : ''}${esc(r.why)}</td>
-      </tr>`,
-    )
-    .join('');
+  b.h1('Tus fallos corregidos');
+  b.text(`${plan.title} · Resultado: ${evaluation.score}/${evaluation.total}. ${evaluation.message}`, { color: SOFT, gap: 3 });
 
-  const drills = (fails.length ? fails : evaluation.rows.slice(0, 3))
-    .map((r) => {
-      const target = r.native;
-      return `<div class="drill">
-        <strong>${esc(target)}</strong><br/>
-        Repite en voz alta: <span class="chk"></span><span class="chk"></span><span class="chk"></span><br/>
-        Completa: <em>${esc(gapFill(target))}</em>
-        <div class="line"></div>
-      </div>`;
-    })
-    .join('');
+  b.h2('Lo que dijiste -> Cómo lo dice un nativo -> Por qué');
+  b.table(
+    [
+      { label: 'Lo que dijiste', w: 0.3 },
+      { label: 'Cómo lo dice un nativo', w: 0.32 },
+      { label: 'Por qué', w: 0.38 },
+    ],
+    evaluation.rows.map((r) => [
+      { t: r.said || '(sin respuesta)', color: r.status === 'ok' ? MINT : BERRY, bold: true },
+      { t: r.native, bold: true },
+      r.why,
+    ]),
+  );
 
-  const body = `
-    ${header(`Clase ${lesson.id} · Tus fallos corregidos`)}
-    <h1>Tus fallos corregidos</h1>
-    <p class="sub">${esc(lesson.title)} · Resultado: <span class="tag">${evaluation.score}/${evaluation.total}</span> ${esc(evaluation.message)}</p>
-    <h2>Lo que dijiste → Cómo lo dice un nativo → Por qué</h2>
-    <table>
-      <tr><th>Lo que dijiste</th><th>Cómo lo dice un nativo</th><th>Por qué</th></tr>
-      ${table}
-    </table>
-    ${
-      focus
-        ? `<div class="box sun"><strong>Tu foco personal:</strong> ${esc(focus.title)}.<br/>${esc(focus.tip)}</div>`
-        : ''
-    }
-    <h2>Practica ahora</h2>
-    ${drills}
-    <h2>Reto final</h2>
-    <p>Escribe 3 frases tuyas usando las estructuras de la clase y dilas en voz alta:</p>
-    <div class="line"></div><div class="line"></div><div class="line"></div>
-    ${footer()}`;
-  printHtml(body, `SpeakRuta - Fallos corregidos Clase ${lesson.id}`);
+  const focus = evaluation.weak_points?.length
+    ? `Tus puntos débiles en esta sesión: ${evaluation.weak_points.join('; ')}.`
+    : analysis?.blinds?.[0]
+      ? `Tu foco personal: ${analysis.blinds[0].title}. ${analysis.blinds[0].tip}`
+      : '';
+  if (focus) b.box(focus, { fill: [255, 249, 236], stroke: SUN });
+  if (evaluation.next_focus) b.text(`Tu próxima sesión trabajará: ${evaluation.next_focus}`, { bold: true, gap: 2 });
+
+  b.h2('Practica ahora');
+  const drills = fails.length ? fails : evaluation.rows.slice(0, 3);
+  drills.forEach((r) => {
+    b.need(26);
+    b.text(r.native, { bold: true, gap: 0.5 });
+    b.text('Repite en voz alta 3 veces:', { size: 9.5, color: SOFT, gap: 0 });
+    b.checkboxes(3, b.M + 52, b.y - 4);
+    b.text(`Completa: ${gapFill(r.native)}`, { gap: 0 });
+    b.ruledLines(1);
+    b.y += 2;
+  });
+
+  b.h2('Reto final');
+  b.text('Escribe 3 frases tuyas usando las estructuras de la sesión y dilas en voz alta:', { gap: 0 });
+  b.ruledLines(3);
+  b.finish(`SpeakRuta-Fallos-Sesion-${sessionNumber}.pdf`);
 }

@@ -6,15 +6,18 @@ const STEPS = [
   { id: 'C', label: 'Evaluación' },
 ];
 
-export default function LessonStepper({ step, lessonId, title }) {
+export default function LessonStepper({ step, sessionNumber, title, free }) {
   const current = STEPS.findIndex((s) => s.id === step);
   return (
     <div className="space-y-3">
       <div>
-        <p className="chip">Clase {lessonId} · Gratis</p>
+        <p className="chip">
+          Sesión #{sessionNumber}
+          {free ? ' · Gratis' : ''}
+        </p>
         <h2 className="mt-2 text-2xl font-extrabold">{title}</h2>
       </div>
-      <ol className="grid grid-cols-3 gap-2" aria-label="Pasos de la clase">
+      <ol className="grid grid-cols-3 gap-2" aria-label="Pasos de la sesión">
         {STEPS.map((s, i) => {
           const done = i < current;
           const active = i === current;
