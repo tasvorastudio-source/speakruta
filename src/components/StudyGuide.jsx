@@ -1,0 +1,62 @@
+import useSpeechSynthesis from '../hooks/useSpeechSynthesis';
+import { Arrow, Download, Speaker } from './Icons';
+
+// Paso A · Guía rápida de estudio (antes de hablar).
+export default function StudyGuide({ lesson, onDownload, onNext }) {
+  const { supported, speak } = useSpeechSynthesis();
+
+  return (
+    <section className="card space-y-5 animate-fade-up" aria-labelledby="guide-title">
+      <header>
+        <h3 id="guide-title" className="text-xl font-bold">
+          Paso A · Guía rápida de estudio
+        </h3>
+        <p className="mt-1 text-soft">
+          Antes de hablar, mira estas 5 estructuras. {lesson.goal}
+        </p>
+      </header>
+
+      <ol className="space-y-3">
+        {lesson.structures.map((s, i) => (
+          <li key={s.id} className="rounded-2xl border border-line bg-bg p-4">
+            <div className="flex items-start gap-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-extrabold text-white">
+                {i + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-lg font-bold leading-snug">{s.en}</p>
+                <p className="text-soft">{s.es}</p>
+                <p className="mt-2 rounded-xl bg-primary/10 px-3 py-2 font-mono text-[13px] text-primary">
+                  🗣️ {s.pron}
+                </p>
+                <p className="mt-2 text-sm">
+                  <span className="font-semibold">Ejemplo: </span>
+                  {s.example}
+                </p>
+              </div>
+              {supported && (
+                <button
+                  type="button"
+                  onClick={() => speak(s.example, 'en-US')}
+                  aria-label={`Escuchar: ${s.example}`}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary hover:bg-primary/20"
+                >
+                  <Speaker />
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <button type="button" onClick={onDownload} className="btn-ghost">
+          <Download /> Descargar Guía PDF de la Clase
+        </button>
+        <button type="button" onClick={onNext} className="btn-primary">
+          Ya la he mirado, ¡a hablar! <Arrow width={18} height={18} />
+        </button>
+      </div>
+    </section>
+  );
+}
