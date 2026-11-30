@@ -10,7 +10,7 @@ const PERKS = [
 ];
 
 // Plan Pro (modo validación): sin cobros, solo acceso anticipado. Lista privada.
-export default function ProPaywallCard({ onClose, routeLabel, nextSession, onPrivacy }) {
+export default function ProPaywallCard({ onClose, routeLabel, nextSession, nextTitle, onPrivacy }) {
   const [channel, setChannel] = useState('email');
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
@@ -93,9 +93,18 @@ export default function ProPaywallCard({ onClose, routeLabel, nextSession, onPri
               </h2>
             </header>
 
+            {nextTitle && (
+              <div className="rounded-2xl border border-sun/50 bg-sun/10 p-4" data-testid="paywall-locked">
+                <p className="text-sm font-bold">
+                  🔒 Tu Sesión #{nextSession} ya está lista: {nextTitle}
+                </p>
+                <p className="mt-1 text-xs text-soft">Generada con los fallos que acabas de tener. Se desbloquea con el Plan Pro.</p>
+              </div>
+            )}
+
             <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4">
               <p className="font-display text-4xl font-extrabold text-gradient">{PRO_PRICE}</p>
-              <p className="mt-1 text-sm font-semibold">Sin cobros anuales sorpresa · Cancela en 1 clic</p>
+              <p className="mt-1 text-sm font-semibold">Sin cobros anuales sorpresa de 60 € o 125 €. Pagas mes a mes y cancelas en 1 clic.</p>
               <ul className="mt-3 space-y-1.5 text-sm">
                 {PERKS.map((p) => (
                   <li key={p} className="flex items-start gap-2">

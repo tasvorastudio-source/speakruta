@@ -17,6 +17,7 @@ import GuidedPractice from './components/GuidedPractice';
 import FinalEvaluation from './components/FinalEvaluation';
 import ProPaywallCard from './components/ProPaywallCard';
 import PrivacyModal from './components/PrivacyModal';
+import MicGate from './components/MicGate';
 import TutorErrorCard from './components/TutorErrorCard';
 import { ThinkingBubble } from './components/TutorBubble';
 import { Arrow, Bolt, Globe, Lock } from './components/Icons';
@@ -25,9 +26,11 @@ import { Arrow, Bolt, Globe, Lock } from './components/Icons';
 const STEP_PROGRESS = { loading: 8, A: 33, B: 66, C: 100 };
 const STEP_SUB = { A: 'Paso A de C · Guía rápida', B: 'Paso B de C · Praxis por voz', C: 'Paso C de C · Evaluación' };
 
+const dedupe = (arr, key) => arr.filter((x, i) => arr.findIndex((y) => y[key].toLowerCase() === x[key].toLowerCase()) === i);
+
 function Intro({ onStart, busy }) {
   const promises = [
-    { icon: <Globe />, title: 'Primero las bases', text: 'Te enseñamos las estructuras antes de pedirte que hables.' },
+    { icon: <Globe />, title: 'Tus fallos reales', text: 'Cada guía y cada sesión se construyen con lo que de verdad dices.' },
     { icon: <Bolt />, title: 'Conversación real', text: 'Habla y el tutor te escucha solo, sin pulsar botones entre turnos.' },
     { icon: <Lock />, title: 'Sin trampas', text: '5,99 €/mes, cancela en 1 clic. Cero suscripciones anuales sorpresa.' },
   ];
@@ -47,7 +50,7 @@ function Intro({ onStart, busy }) {
           {busy ? 'Preparando el micro…' : 'Empezar a hablar'} {!busy && <Arrow width={18} height={18} />}
         </button>
         <p className="text-xs text-soft">
-          Te pediremos permiso para usar el micrófono. Funciona en Chrome, Edge y Safari. También puedes escribir.
+          Necesitas un micrófono: hablar es lo que mide tu nivel real. Funciona en Chrome, Edge y Safari.
         </p>
       </div>
       <ul className="grid gap-3 sm:grid-cols-3">
@@ -67,13 +70,14 @@ export default function App() {
   const [phase, setPhase] = useState('intro'); // intro | diagnosis | email | result | session
   const [step, setStep] = useState('loading'); // loading | A | B | C
   const [startingAudio, setStartingAudio] = useState(false);
-  const [typing, setTyping] = useState(!supportsRecognition);
-  const [micIssue, setMicIssue] = useState(null);
+  const [gate, setGate] = useState(null); // null | 'denied' | 'none' | 'unsupported' → pantalla bloqueante de micro
+  const [micEpoch, setMicEpoch] = useState(0);
 
   const [analysis, setAnalysis] = useState(null);
   const [analysisError, setAnalysisError] = useState(null);
   const analysisPromise = useRef(null);
   const planPromise = useRef(null);
+  const diagnosisHistory = useRef([]);
 
   const [sessions, setSessions] = useState([]); // resumen de sesiones ya completadas
   const [sessionNumber, setSessionNumber] = useState(1);
@@ -82,7 +86,12 @@ export default function App() {
   const [evaluation, setEvaluation] = useState(null);
   const [evalError, setEvalError] = useState(null);
   const lastPractice = useRef(null);
+  const sessionCtx = useRef({ past: [], profile: null });
   const [practiceKey, setPracticeKey] = useState(0);
+
+  // Sesión siguiente, generada con los fallos que acaba de tener el usuario
+  const nextPlanRef = useRef(null);
+  const [nextPlan, setNextPlan] = useState(null); // {state:'loading'|'ready'|'error', plan?}
 
   const [paywall, setPaywall] = useState(false);
   const [privacy, setPrivacy] = useState(false);
@@ -107,28 +116,26 @@ export default function App() {
     setDark(next);
   };
 
-  // ── Micro ────────────────────────────────────────────────
+  // ── Micrófono OBLIGATORIO ────────────────────────────────
   const startTalking = async () => {
-    setStartingAudio(true);
-    const r = await prepareAudio(); // se ejecuta dentro del clic del usuario
-    if (r.mic === 'denied' || r.mic === 'none') {
-      setMicIssue(r.mic);
-      setTyping(true);
-    } else {
-      setMicIssue(null);
+    if (!supportsRecognition) {
+      setGate('unsupported');
+      return;
     }
+    setStartingAudio(true);
+    const r = await prepareAudio(); // dentro del clic del usuario
     setStartingAudio(false);
+    if (r.mic === 'denied' || r.mic === 'none') {
+      setGate(r.mic);
+      return;
+    }
     setPhase('diagnosis');
   };
 
-  const fixMic = async () => {
-    const r = await prepareAudio();
-    if (r.mic === 'denied' || r.mic === 'none') {
-      setMicIssue(r.mic);
-    } else {
-      setMicIssue(null);
-      setTyping(false);
-    }
+  const onMicGranted = () => {
+    setGate(null);
+    setMicEpoch((e) => e + 1);
+    setPhase((p) => (p === 'intro' ? 'diagnosis' : p));
   };
 
   // ── Diagnóstico ──────────────────────────────────────────
@@ -139,9 +146,7 @@ export default function App() {
     const p = callTutor('diagnosis_result', { history }).then((r) => buildAnalysis(r, history));
     analysisPromise.current = p;
     p.then(setAnalysis).catch(setAnalysisError);
-    return history;
   };
-  const diagnosisHistory = useRef([]);
 
   const onDiagnosisDone = (history) => {
     diagnosisHistory.current = history;
@@ -149,24 +154,38 @@ export default function App() {
     setPhase('email');
   };
 
-  // En cuanto el diagnóstico está listo, se prepara la Sesión #1 en segundo plano.
-  const loadPlan = (n, a, past) =>
+  // Plan = SOLO fallos reales del usuario (diagnóstico y sesiones anteriores)
+  const baseProfile = (a) => ({ faults: a.faults, vocab: a.vocab });
+  const nextProfile = (a, ev) => ({
+    faults: dedupe([...(ev.faults || []), ...a.faults].map((f) => ({ ...f, k: f.said || f.correct })), 'k')
+      .map(({ k, ...f }) => f)
+      .slice(0, 10),
+    vocab: dedupe([...(ev.vocab || []), ...a.vocab], 'es').slice(0, 8),
+  });
+  const loadPlan = (n, a, past, profile) =>
     callTutor('lesson_plan', {
       sessionNumber: n,
       level: a.route.key,
       blinds: a.blinds.map((b) => b.title),
+      faults: profile.faults,
+      vocab: profile.vocab,
       previous: past.slice(-3),
     });
 
+  // En cuanto el diagnóstico está listo, se prepara la Sesión #1 en segundo plano.
   useEffect(() => {
     if (analysis && !planPromise.current) {
-      planPromise.current = loadPlan(1, analysis, []);
+      planPromise.current = loadPlan(1, analysis, [], baseProfile(analysis));
       planPromise.current.catch(() => {});
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [analysis]);
 
   // ── Sesiones (evolución infinita) ────────────────────────
-  const openSession = async (n, past) => {
+  const openSession = async (n, past, profile, prefetched) => {
+    sessionCtx.current = { past, profile };
+    nextPlanRef.current = null;
+    setNextPlan(null);
     setPhase('session');
     setStep('loading');
     setPlan(null);
@@ -174,17 +193,15 @@ export default function App() {
     setEvaluation(null);
     setEvalError(null);
     setPracticeKey((k) => k + 1);
+    const first = prefetched || (n === 1 ? planPromise.current : null);
     try {
       let result;
-      if (n === 1 && planPromise.current) {
-        try {
-          result = await planPromise.current;
-        } catch {
-          planPromise.current = null;
-          result = await loadPlan(n, analysis, past);
-        }
-      } else {
-        result = await loadPlan(n, analysis, past);
+      try {
+        result = await (first || loadPlan(n, analysis, past, profile));
+      } catch (e) {
+        if (!first) throw e;
+        if (n === 1) planPromise.current = null;
+        result = await loadPlan(n, analysis, past, profile);
       }
       setPlan(result);
       setStep('A');
@@ -201,6 +218,7 @@ export default function App() {
       turns: plan.turns.map(({ tutorEn, hintEn, native }) => ({ tutorEn, hintEn, native })),
       answers: practice.answers,
       helps: practice.helps,
+      signals: practice.signals,
     })
       .then(setEvaluation)
       .catch(setEvalError);
@@ -211,7 +229,32 @@ export default function App() {
     runEvaluation(practice);
   };
 
+  // Con la evaluación lista, se genera YA la sesión siguiente con los fallos que acaba de tener.
+  useEffect(() => {
+    if (!evaluation || !plan || !analysis) return;
+    const n = sessionNumber + 1;
+    const summary = {
+      n: sessionNumber,
+      title: plan.title,
+      score: evaluation.score,
+      total: evaluation.total,
+      weak_points: evaluation.weak_points,
+      next_focus: evaluation.next_focus,
+    };
+    const past = [...sessions, summary];
+    const profile = nextProfile(analysis, evaluation);
+    const promise = loadPlan(n, analysis, past, profile);
+    nextPlanRef.current = { n, past, profile, promise };
+    setNextPlan({ state: 'loading' });
+    promise
+      .then((p) => nextPlanRef.current?.promise === promise && setNextPlan({ state: 'ready', plan: p }))
+      .catch(() => nextPlanRef.current?.promise === promise && setNextPlan({ state: 'error' }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [evaluation]);
+
   const retryPractice = () => {
+    nextPlanRef.current = null;
+    setNextPlan(null);
     setEvaluation(null);
     setPracticeKey((k) => k + 1);
     setStep('B');
@@ -222,18 +265,11 @@ export default function App() {
       setPaywall(true);
       return;
     }
-    const summary = {
-      n: sessionNumber,
-      title: plan.title,
-      score: evaluation.score,
-      total: evaluation.total,
-      weak_points: evaluation.weak_points,
-      next_focus: evaluation.next_focus,
-    };
-    const past = [...sessions, summary];
-    setSessions(past);
-    setSessionNumber(sessionNumber + 1);
-    openSession(sessionNumber + 1, past);
+    const np = nextPlanRef.current;
+    if (!np) return;
+    setSessions(np.past);
+    setSessionNumber(np.n);
+    openSession(np.n, np.past, np.profile, np.promise);
   };
 
   const inSession = phase === 'session';
@@ -256,13 +292,7 @@ export default function App() {
         {phase === 'intro' && <Intro onStart={startTalking} busy={startingAudio} />}
 
         {phase === 'diagnosis' && (
-          <DiagnosisChat
-            onComplete={onDiagnosisDone}
-            typing={typing}
-            onTypingChange={setTyping}
-            micIssue={micIssue}
-            onFixMic={fixMic}
-          />
+          <DiagnosisChat onComplete={onDiagnosisDone} onMicBlocked={() => setGate('denied')} micEpoch={micEpoch} />
         )}
 
         {phase === 'email' && (
@@ -275,7 +305,7 @@ export default function App() {
 
         {phase === 'result' &&
           (analysis ? (
-            <DiagnosisResult analysis={analysis} onStart={() => openSession(1, [])} />
+            <DiagnosisResult analysis={analysis} onStart={() => openSession(1, [], baseProfile(analysis))} />
           ) : analysisError ? (
             <TutorErrorCard error={analysisError} onRetry={() => runAnalysis(diagnosisHistory.current)} />
           ) : (
@@ -288,11 +318,14 @@ export default function App() {
           <>
             {step === 'loading' &&
               (planError ? (
-                <TutorErrorCard error={planError} onRetry={() => openSession(sessionNumber, sessions)} />
+                <TutorErrorCard
+                  error={planError}
+                  onRetry={() => openSession(sessionNumber, sessionCtx.current.past, sessionCtx.current.profile)}
+                />
               ) : (
                 <div className="card space-y-3 animate-fade-up">
                   <ThinkingBubble label={`Preparando tu Sesión #${sessionNumber} personalizada…`} />
-                  <p className="text-sm text-soft">La IA está diseñando ejercicios para tus fallos reales.</p>
+                  <p className="text-sm text-soft">La IA está diseñando ejercicios con tus fallos reales.</p>
                 </div>
               ))}
 
@@ -311,10 +344,8 @@ export default function App() {
                     key={practiceKey}
                     plan={plan}
                     support={Boolean(analysis?.route.support)}
-                    typing={typing}
-                    onTypingChange={setTyping}
-                    micIssue={micIssue}
-                    onFixMic={fixMic}
+                    onMicBlocked={() => setGate('denied')}
+                    micEpoch={micEpoch}
                     onFinish={onPracticeDone}
                   />
                 )}
@@ -324,6 +355,7 @@ export default function App() {
                       evaluation={evaluation}
                       sessionNumber={sessionNumber}
                       locked={!UNLOCK_ALL}
+                      nextPlan={nextPlan}
                       onDownload={() => downloadMistakesPdf(plan, evaluation, analysis, sessionNumber)}
                       onRetry={retryPractice}
                       onNext={nextSession}
@@ -352,11 +384,13 @@ export default function App() {
         <ProPaywallCard
           routeLabel={analysis?.route.label}
           nextSession={sessionNumber + 1}
+          nextTitle={nextPlan?.state === 'ready' ? nextPlan.plan.title : null}
           onPrivacy={() => setPrivacy(true)}
           onClose={() => setPaywall(false)}
         />
       )}
       {privacy && <PrivacyModal onClose={() => setPrivacy(false)} />}
+      {gate && <MicGate reason={gate} onGranted={onMicGranted} />}
     </div>
   );
 }

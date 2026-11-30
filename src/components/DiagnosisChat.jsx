@@ -3,24 +3,51 @@ import { callTutor } from '../lib/tutorApi';
 import ConversationTurn from './ConversationTurn';
 import { ThinkingBubble } from './TutorBubble';
 import TutorErrorCard from './TutorErrorCard';
-import MicHelp from './MicHelp';
+import VocabNote from './VocabNote';
 
 const TOTAL = 4;
 
-// Bloque 1 · Diagnóstico dinámico: cada pregunta la genera la IA según lo que acabas de decir.
-export default function DiagnosisChat({ onComplete, typing, onTypingChange, micIssue, onFixMic }) {
-  const [history, setHistory] = useState([]); // [{q, a, help}]
-  const [question, setQuestion] = useState(null); // {en, es, tip}
+// Bloque 1 · Diagnóstico por voz. Cada pregunta la genera la IA (abierta y adaptada a tu nivel real).
+// Una respuesta absurda ("j", ruido…) NO se acepta: el tutor pide que la repitas en voz alta.
+export default function DiagnosisChat({ onComplete, onMicBlocked, micEpoch }) {
+  const [history, setHistory] = useState([]); // respuestas ACEPTADAS [{q, a, help, vocab, signals}]
+  const [base, setBase] = useState(null); // la pregunta real en curso {en, es}
+  const [say, setSay] = useState(null); // lo que el tutor dice ahora (pregunta o aclaración) {en, es, clarify}
+  const [vocabNote, setVocabNote] = useState([]);
+  const [lastAnswer, setLastAnswer] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const startedRef = useRef(false);
+  const retryRef = useRef(null);
 
-  const fetchQuestion = async (h) => {
+  const request = async (hist, pending) => {
+    retryRef.current = () => request(hist, pending);
     setLoading(true);
     setError(null);
     try {
-      const q = await callTutor('diagnosis_turn', { history: h });
-      setQuestion(q);
+      const r = await callTutor('diagnosis_turn', { history: hist, pending });
+      if (!r.understood) {
+        // No se avanza: el tutor dice con naturalidad que no ha entendido y pide repetir.
+        setSay({ en: r.en, es: r.es, clarify: true });
+        setAttempt((a) => a + 1);
+        setLoading(false);
+        return;
+      }
+      if (pending) {
+        const accepted = [...hist, { ...pending, vocab: r.vocab }];
+        setVocabNote(r.vocab);
+        if (r.done) {
+          onComplete(accepted);
+          return;
+        }
+        setHistory(accepted);
+      } else {
+        setVocabNote([]);
+      }
+      setBase({ en: r.en, es: r.es });
+      setSay({ en: r.en, es: r.es, clarify: false });
+      setAttempt((a) => a + 1);
       setLoading(false);
     } catch (e) {
       setError(e);
@@ -30,22 +57,17 @@ export default function DiagnosisChat({ onComplete, typing, onTypingChange, micI
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
-    fetchQuestion([]);
+    request([], null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const answer = (a, help) => {
-    const h = [...history, { q: question.en, a, help }];
-    if (h.length >= TOTAL) {
-      onComplete(h);
-      return;
-    }
-    setHistory(h);
-    setQuestion(null);
-    fetchQuestion(h);
+  const answer = (a, help, meta) => {
+    setLastAnswer(a);
+    setSay(null);
+    request(history, { q: base.en, a, help, signals: meta });
   };
 
   const n = Math.min(history.length + 1, TOTAL);
-  const lastAnswer = history[history.length - 1]?.a;
 
   return (
     <section className="card space-y-5 animate-fade-up" aria-labelledby="diag-title">
@@ -64,30 +86,35 @@ export default function DiagnosisChat({ onComplete, typing, onTypingChange, micI
             style={{ width: `${(n / TOTAL) * 100}%`, backgroundImage: 'linear-gradient(90deg,#5B3DF5,#2BA8FF)' }}
           />
         </div>
-        <p className="text-sm text-soft">Habla con naturalidad en inglés. No hay respuestas malas: así detectamos lo que de verdad necesitas.</p>
+        <p className="text-sm text-soft">Responde hablando, con tus palabras y sin prisa: así medimos tu inglés real.</p>
       </header>
 
       {error ? (
-        <TutorErrorCard error={error} onRetry={() => fetchQuestion(history)} />
-      ) : loading || !question ? (
+        <TutorErrorCard error={error} onRetry={() => retryRef.current?.()} />
+      ) : loading || !say ? (
         <div className="space-y-4">
-          {lastAnswer && (
+          {lastAnswer && history.length > 0 && (
             <p className="ml-auto max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-3 text-white animate-fade-up">{lastAnswer}</p>
           )}
-          <ThinkingBubble label={history.length ? 'El tutor está pensando tu siguiente pregunta…' : 'El tutor se está preparando…'} />
-          {micIssue && <MicHelp reason={micIssue} onRetry={onFixMic} />}
+          <ThinkingBubble label={history.length || lastAnswer ? 'El tutor está escuchando tu respuesta…' : 'El tutor se está preparando…'} />
         </div>
       ) : (
-        <div key={history.length}>
+        <div key={attempt}>
           <ConversationTurn
-            tutorEn={question.en}
-            tutorEs={question.es}
-            mid={question.tip ? <p className="text-sm text-soft">💡 {question.tip}</p> : null}
-            typing={typing}
-            onTypingChange={onTypingChange}
+            tutorEn={say.en}
+            tutorEs={say.clarify ? `${say.es} · La pregunta era: ${base.es}` : say.es}
+            top={<VocabNote items={vocabNote} />}
+            mid={
+              say.clarify ? (
+                <p className="rounded-2xl border border-line bg-bg px-4 py-3 text-sm">
+                  <span className="font-semibold">La pregunta: </span>
+                  {base.en}
+                </p>
+              ) : null
+            }
             onAnswer={answer}
-            micIssue={micIssue}
-            onFixMic={onFixMic}
+            onMicBlocked={onMicBlocked}
+            resumeKey={micEpoch}
           />
         </div>
       )}

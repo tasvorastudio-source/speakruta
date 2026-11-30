@@ -9,7 +9,7 @@ const TITLE_COLORS = ['text-berry', 'text-coral', 'text-[#a06a00] dark:text-sun'
 
 // Bloque 2 · Diagnóstico honesto: solo lo que el usuario ha demostrado de verdad.
 export default function DiagnosisResult({ analysis, onStart }) {
-  const { strength, blinds, route, observations, summary, limited } = analysis;
+  const { strength, blinds, route, observations, summary, limited, vocab } = analysis;
 
   return (
     <section className="space-y-5 animate-fade-up" aria-labelledby="res-title">
@@ -64,6 +64,18 @@ export default function DiagnosisResult({ analysis, onStart }) {
               </div>
             </article>
           ))}
+          {vocab?.length > 0 && (
+            <div className="rounded-2xl border border-sky/40 bg-sky/10 p-4" data-testid="result-vocab">
+              <p className="text-xs font-bold uppercase tracking-wide text-sky">Palabras que dijiste en español</p>
+              <ul className="mt-1 space-y-1 text-sm">
+                {vocab.map((v) => (
+                  <li key={v.es}>
+                    «{v.es}» → en inglés se dice <strong>«{v.en}»</strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
 

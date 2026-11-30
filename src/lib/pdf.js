@@ -166,22 +166,25 @@ async function createBuilder(label) {
   return { doc, text, h1, h2, box, table, ruledLines, checkboxes, finish, get y() { return y; }, set y(v) { y = v; }, need, M };
 }
 
-/** PDF 1: Guía rápida de estudio de la sesión (antes de hablar). */
+/** PDF 1: Guía rápida personal (solo con los fallos reales del usuario). */
 export async function downloadStudyGuide(plan, sessionNumber) {
   const b = await createBuilder(`Sesión #${sessionNumber} · Guía de estudio`);
   b.h1(plan.title);
-  b.text(plan.goal, { color: SOFT, gap: 3 });
+  b.text(plan.goal, { color: SOFT, gap: 1 });
+  b.text('Esta guía sale solo de tus fallos reales detectados, no de frases genéricas.', { size: 9.5, color: SOFT, gap: 3 });
 
-  b.h2('Las 5 estructuras clave');
+  b.h2('Las 5 estructuras clave para tus fallos');
   b.table(
     [
-      { label: '#', w: 0.06 },
-      { label: 'Inglés y ejemplo', w: 0.38 },
-      { label: 'Español', w: 0.24 },
-      { label: 'Truco de pronunciación', w: 0.32 },
+      { label: '#', w: 0.05 },
+      { label: 'Tu fallo', w: 0.27 },
+      { label: 'Inglés y ejemplo', w: 0.3 },
+      { label: 'Español', w: 0.18 },
+      { label: 'Pronunciación', w: 0.2 },
     ],
     plan.structures.map((s, i) => [
       String(i + 1),
+      { t: s.fault || '-', color: BERRY },
       { t: `${s.en}\nEj.: ${s.example}`, bold: true },
       s.es,
       { t: s.pron, color: BRAND },
@@ -238,6 +241,18 @@ export async function downloadMistakesPdf(plan, evaluation, analysis, sessionNum
       : '';
   if (focus) b.box(focus, { fill: [255, 249, 236], stroke: SUN });
   if (evaluation.next_focus) b.text(`Tu próxima sesión trabajará: ${evaluation.next_focus}`, { bold: true, gap: 2 });
+
+  const vocab = [...(evaluation.vocab || []), ...(analysis?.vocab || [])].filter((v, i, a) => a.findIndex((x) => x.es === v.es) === i);
+  if (vocab.length) {
+    b.h2('Palabras que dijiste en español');
+    b.table(
+      [
+        { label: 'Dijiste', w: 0.4 },
+        { label: 'En inglés se dice', w: 0.6 },
+      ],
+      vocab.map((v) => [{ t: v.es, color: BERRY, bold: true }, { t: v.en, bold: true }]),
+    );
+  }
 
   b.h2('Practica ahora');
   const drills = fails.length ? fails : evaluation.rows.slice(0, 3);

@@ -44,6 +44,12 @@ export function observations(m) {
   ];
 }
 
+/** Una letra suelta o ruido no es una respuesta (la IA valora además si tiene sentido). */
+export function isUnintelligible(text) {
+  const letters = ((text || '').match(/[a-záéíóúñü]/gi) || []).length;
+  return letters < 3 || (wordsOf(text).length === 1 && letters <= 2);
+}
+
 /** Une la respuesta de la IA con las métricas reales para mostrar el diagnóstico. */
 export function buildAnalysis(result, history) {
   const metrics = computeMetrics(history);
@@ -53,6 +59,8 @@ export function buildAnalysis(result, history) {
     route: ROUTES[result.level] || ROUTES.base,
     summary: result.summary_es,
     limited: Boolean(result.limited),
+    faults: result.faults || [],
+    vocab: result.vocab || [],
     observations: observations(metrics),
     metrics,
   };

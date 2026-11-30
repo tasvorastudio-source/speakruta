@@ -2,7 +2,7 @@ import { useState } from 'react';
 import useSpeechSynthesis from '../hooks/useSpeechSynthesis';
 import { Arrow, Download, Speaker } from './Icons';
 
-// Paso A · Guía rápida de estudio (antes de hablar), generada para tu sesión.
+// Paso A · Guía rápida: se construye SOLO con tus fallos reales detectados.
 export default function StudyGuide({ plan, onDownload, onNext }) {
   const { supported, speak } = useSpeechSynthesis();
   const [busy, setBusy] = useState(false);
@@ -20,9 +20,11 @@ export default function StudyGuide({ plan, onDownload, onNext }) {
     <section className="card space-y-5 animate-fade-up" aria-labelledby="guide-title">
       <header>
         <h3 id="guide-title" className="text-xl font-bold">
-          Paso A · Guía rápida de estudio
+          Paso A · Tu guía rápida personal
         </h3>
-        <p className="mt-1 text-soft">Antes de hablar, mira estas 5 estructuras. {plan.goal}</p>
+        <p className="mt-1 text-soft">
+          Esta guía sale solo de tus fallos reales, no de frases genéricas. {plan.goal}
+        </p>
       </header>
 
       <ol className="space-y-3">
@@ -33,6 +35,12 @@ export default function StudyGuide({ plan, onDownload, onNext }) {
                 {i + 1}
               </span>
               <div className="min-w-0 flex-1">
+                {s.fault && (
+                  <p className="mb-2 rounded-xl border border-berry/30 bg-berry/10 px-3 py-2 text-sm" data-testid="fault-line">
+                    <span className="font-bold text-berry">Tu fallo: </span>
+                    {s.fault}
+                  </p>
+                )}
                 <p className="font-display text-lg font-bold leading-snug">{s.en}</p>
                 <p className="text-soft">{s.es}</p>
                 <p className="mt-2 rounded-xl bg-primary/10 px-3 py-2 font-mono text-[13px] text-primary">🗣️ {s.pron}</p>

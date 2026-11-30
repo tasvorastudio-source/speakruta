@@ -6,34 +6,43 @@ const synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? win
 
 export const supportsRecognition = Boolean(SR);
 
+// Margen entre cortar la voz del tutor y abrir el micro. En Safari/iOS el audio del sistema
+// tarda en cambiar de "reproducir" a "grabar": sin esta espera el micro arranca mudo.
+const SETTLE_MS = 350;
+const START_WATCHDOG_MS = 4000;
+
 /**
  * Un turno de conversación "manos libres":
- *   el tutor habla → el micro se activa solo → tras una pausa de `silenceMs`
- *   se envía lo dicho. Compatible con Chrome/Edge (continuo) y Safari/iOS/Android
- *   (reconocimiento corto con reinicio automático).
+ *   el tutor habla → se cancela del todo la síntesis → espera 350 ms → se abre el micro
+ *   → tras una pausa de `silenceMs` se envía lo dicho (con señales reales de habla).
  *
  * phase: 'speaking' | 'listening' | 'sending' | 'idle'
+ * Nunca se queda colgado: hay vigilancia de arranque, reinicio automático y errores claros.
  */
-export default function useVoiceTurn({ text, voiceMode, silenceMs = 1800, lang = 'en-US', onSubmit }) {
+export default function useVoiceTurn({ text, silenceMs = 1800, lang = 'en-US', onSubmit }) {
   const [phase, setPhase] = useState('speaking');
   const [heard, setHeard] = useState('');
   const [error, setError] = useState('');
 
   const onSubmitRef = useRef(onSubmit);
   onSubmitRef.current = onSubmit;
-  const voiceModeRef = useRef(voiceMode);
-  voiceModeRef.current = voiceMode;
 
   const aliveRef = useRef(true);
-  const activeRef = useRef(false); // ¿estamos escuchando de verdad?
+  const activeRef = useRef(false); // ¿queremos estar escuchando?
   const recRef = useRef(null);
-  const finalsRef = useRef(''); // texto confirmado de instancias anteriores
-  const instRef = useRef({ final: '', interim: '' });
+  const finalsRef = useRef('');
+  const confsRef = useRef([]);
+  const instRef = useRef({ final: '', interim: '', confs: [] });
   const timerRef = useRef(null);
+  const startTimerRef = useRef(null);
+  const watchRef = useRef(null);
   const emptyRef = useRef(0);
   const submittedRef = useRef(false);
   const speakGenRef = useRef(0);
   const speakTimerRef = useRef(null);
+  const listenStartRef = useRef(null);
+  const firstAtRef = useRef(null);
+  const lastAtRef = useRef(null);
 
   const combined = () =>
     `${finalsRef.current} ${instRef.current.final} ${instRef.current.interim}`.replace(/\s+/g, ' ').trim();
@@ -47,6 +56,7 @@ export default function useVoiceTurn({ text, voiceMode, silenceMs = 1800, lang =
     if (combined()) timerRef.current = setTimeout(finish, silenceMs);
   }
   function killRec() {
+    clearTimeout(watchRef.current);
     const r = recRef.current;
     recRef.current = null;
     if (!r) return;
@@ -58,54 +68,92 @@ export default function useVoiceTurn({ text, voiceMode, silenceMs = 1800, lang =
     }
   }
 
+  function signals() {
+    const all = [...confsRef.current, ...instRef.current.confs].filter((c) => c > 0);
+    return {
+      confidence: all.length ? all.reduce((a, b) => a + b, 0) / all.length : null,
+      secondsBeforeSpeaking:
+        listenStartRef.current && firstAtRef.current ? Math.max(0, (firstAtRef.current - listenStartRef.current) / 1000) : null,
+      speakingSeconds: firstAtRef.current && lastAtRef.current ? Math.max(0, (lastAtRef.current - firstAtRef.current) / 1000) : null,
+    };
+  }
+
   function finish() {
     if (!activeRef.current) return;
     const t = combined();
+    const meta = signals();
     activeRef.current = false;
     clearTimer();
+    clearTimeout(startTimerRef.current);
     killRec();
     if (!aliveRef.current) return;
     if (t) {
       submittedRef.current = true;
       setHeard(t);
       setPhase('sending');
-      onSubmitRef.current(t);
+      onSubmitRef.current(t, meta);
     } else {
       setPhase('idle');
     }
   }
 
+  function fail(code) {
+    activeRef.current = false;
+    clearTimer();
+    clearTimeout(startTimerRef.current);
+    killRec();
+    setError(code);
+    setPhase('idle');
+  }
+
   function restart() {
-    setTimeout(() => {
-      if (activeRef.current && aliveRef.current) startRec();
-    }, 120);
+    const env = detectEnv();
+    setTimeout(
+      () => {
+        if (activeRef.current && aliveRef.current) startRec();
+      },
+      env.safari || env.ios ? SETTLE_MS : 150,
+    );
   }
 
   function startRec() {
     if (!SR) {
-      activeRef.current = false;
-      setError('unsupported');
-      setPhase('idle');
+      fail('unsupported');
       return;
     }
     killRec();
-    instRef.current = { final: '', interim: '' };
+    instRef.current = { final: '', interim: '', confs: [] };
     const rec = new SR();
     rec.lang = lang;
-    // En móviles el modo continuo es poco fiable (duplicados / cortes): usamos reinicio automático.
+    // En móviles el modo continuo es poco fiable (duplicados / cortes): se usa reinicio automático.
     rec.continuous = !detectEnv().mobile;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
+    let started = false;
+    const markStarted = () => {
+      if (started) return;
+      started = true;
+      clearTimeout(watchRef.current);
+      if (listenStartRef.current == null) listenStartRef.current = Date.now();
+    };
 
+    rec.onstart = markStarted;
     rec.onresult = (e) => {
+      markStarted();
       let f = '';
       let i = '';
+      const confs = [];
       for (let k = 0; k < e.results.length; k++) {
         const r = e.results[k];
-        if (r.isFinal) f += `${r[0].transcript} `;
-        else i += r[0].transcript;
+        if (r.isFinal) {
+          f += `${r[0].transcript} `;
+          if (r[0].confidence > 0) confs.push(r[0].confidence);
+        } else i += r[0].transcript;
       }
-      instRef.current = { final: f, interim: i };
+      const now = Date.now();
+      if (firstAtRef.current == null) firstAtRef.current = now;
+      lastAtRef.current = now;
+      instRef.current = { final: f, interim: i, confs };
       emptyRef.current = 0;
       setHeard(combined());
       armTimer();
@@ -113,56 +161,65 @@ export default function useVoiceTurn({ text, voiceMode, silenceMs = 1800, lang =
     rec.onerror = (e) => {
       const code = e?.error;
       if (code === 'aborted' || code === 'no-speech') return; // no-speech se gestiona en onend
-      activeRef.current = false;
-      clearTimer();
-      setError(code || 'error');
-      setPhase('idle');
+      fail(code || 'error');
     };
     rec.onend = () => {
       if (!activeRef.current || recRef.current !== rec) return;
       finalsRef.current = combined();
-      instRef.current = { final: '', interim: '' };
+      confsRef.current = [...confsRef.current, ...instRef.current.confs];
+      instRef.current = { final: '', interim: '', confs: [] };
       if (finalsRef.current) {
-        // Había voz: si la pausa aún no ha vencido, seguimos escuchando; si no, enviamos.
+        // Había voz: si la pausa aún no ha vencido seguimos escuchando; si ya venció, se envía.
         if (timerRef.current) restart();
         else finish();
       } else {
         emptyRef.current += 1;
         if (emptyRef.current < 3) restart();
-        else {
-          activeRef.current = false;
-          setError('no-speech');
-          setPhase('idle');
-        }
+        else fail('no-speech');
       }
     };
 
     recRef.current = rec;
     try {
       rec.start();
+      // Si el navegador nunca confirma el arranque (típico de Safari sin permiso/gesto), no nos colgamos.
+      watchRef.current = setTimeout(() => {
+        if (recRef.current === rec && !started) fail('start-failed');
+      }, START_WATCHDOG_MS);
     } catch {
-      activeRef.current = false;
-      setError('start-failed');
-      setPhase('idle');
+      fail('start-failed');
     }
   }
 
-  function startListening() {
+  function startListening(immediate = false) {
     if (!aliveRef.current) return;
+    const wasSpeaking = Boolean(synth && (synth.speaking || synth.pending));
     cancelSpeech();
+    clearTimeout(startTimerRef.current);
+    clearTimer();
+    killRec();
     setError('');
     finalsRef.current = '';
+    confsRef.current = [];
     emptyRef.current = 0;
     submittedRef.current = false;
+    firstAtRef.current = null;
+    lastAtRef.current = null;
+    listenStartRef.current = null;
     setHeard('');
     activeRef.current = true;
     setPhase('listening');
-    startRec();
+    // Un toque del usuario arranca al instante; tras la voz del tutor se espera el margen.
+    const delay = immediate && !wasSpeaking ? 0 : SETTLE_MS;
+    startTimerRef.current = setTimeout(() => {
+      if (activeRef.current && aliveRef.current) startRec();
+    }, delay);
   }
 
   function stopListening() {
     activeRef.current = false;
     clearTimer();
+    clearTimeout(startTimerRef.current);
     killRec();
   }
 
@@ -179,14 +236,8 @@ export default function useVoiceTurn({ text, voiceMode, silenceMs = 1800, lang =
   }
 
   function afterSpeech() {
-    if (!aliveRef.current) return;
-    if (voiceModeRef.current) {
-      setTimeout(() => {
-        if (aliveRef.current && voiceModeRef.current && !activeRef.current && !submittedRef.current) startListening();
-      }, 250);
-    } else {
-      setPhase('idle');
-    }
+    if (!aliveRef.current || activeRef.current || submittedRef.current) return;
+    startListening(false);
   }
 
   function speakTutor() {
@@ -221,7 +272,6 @@ export default function useVoiceTurn({ text, voiceMode, silenceMs = 1800, lang =
     }
   }
 
-  // Al montar: habla el tutor. Al desmontar: se limpia todo.
   useEffect(() => {
     aliveRef.current = true;
     speakTutor();
@@ -229,38 +279,23 @@ export default function useVoiceTurn({ text, voiceMode, silenceMs = 1800, lang =
       aliveRef.current = false;
       activeRef.current = false;
       clearTimer();
+      clearTimeout(startTimerRef.current);
       killRec();
       cancelSpeech();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Cambio entre "hablar" y "escribir"
-  const prevMode = useRef(voiceMode);
-  useEffect(() => {
-    if (prevMode.current === voiceMode) return;
-    prevMode.current = voiceMode;
-    if (!voiceMode) {
-      stopListening();
-      if (!submittedRef.current) setPhase('idle');
-    } else if (!submittedRef.current && phase !== 'sending') {
-      startListening();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voiceMode]);
-
   return {
     phase,
     heard,
     error,
-    supported: Boolean(SR),
-    startListening,
-    retry: startListening,
+    startListening: () => startListening(true), // se usa desde un toque del usuario
+    retry: () => startListening(true),
     finishNow: finish,
     skipSpeech: () => {
       cancelSpeech();
-      if (voiceModeRef.current) startListening();
-      else setPhase('idle');
+      startListening(false);
     },
     replay: () => {
       stopListening();
@@ -270,9 +305,14 @@ export default function useVoiceTurn({ text, voiceMode, silenceMs = 1800, lang =
       // Al pedir ayuda se corta la voz del tutor y el micro queda listo para responder.
       if (phase === 'speaking') {
         cancelSpeech();
-        if (voiceModeRef.current) startListening();
-        else setPhase('idle');
+        startListening(false);
       }
+    },
+    toIdle: () => {
+      stopListening();
+      cancelSpeech();
+      setError('');
+      setPhase('idle');
     },
     stopAll: () => {
       stopListening();

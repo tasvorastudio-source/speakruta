@@ -5,17 +5,17 @@ React + Vite + Tailwind CSS en el frontend y un **tutor IA real (Claude Haiku)**
 
 ## Flujo
 
-1. **Empezar a hablar**: conversación de 4 preguntas generadas en tiempo real por la IA según lo que dices. Modo manos libres: el tutor habla, el micro se activa solo y tu respuesta se envía tras una pausa de 1,8 s. El texto se escribe solo si pulsas «Prefiero escribir».
+1. **Empezar a hablar** (micrófono obligatorio, sin teclado): 4 preguntas abiertas generadas en tiempo real por la IA, que suben o bajan de dificultad según cómo respondes. Manos libres: el tutor habla, el micro se activa solo y tu respuesta se envía tras una pausa de 1,8 s. Una respuesta absurda («j», ruido) no se acepta: el tutor pide repetirla. Las palabras en español que digas se detectan, se traducen al inglés nativo y se guardan para reforzar.
 2. **Email** justo antes del diagnóstico (a Formspree + respaldo local).
 3. **Diagnóstico honesto**: lo que has demostrado de verdad. Si dices poco, no se inventa ningún acierto.
-4. **Sesiones infinitas** (`Sesión #N · Tu Ruta Personal`): guía + PDF → práctica por voz → evaluación real + PDF de fallos. Cada sesión nueva se genera a partir de los fallos de la anterior.
+4. **Sesiones infinitas** (`Sesión #N · Tu Ruta Personal`): guía personal + PDF (solo tus fallos reales) → práctica por voz → evaluación real + PDF de fallos. Al terminar se muestra el título real de la Sesión #N+1, ya generada con los fallos que acabas de tener (bloqueada tras el Plan Pro).
 5. **Plan Pro (5,99 €/mes)**: lista privada de acceso anticipado por email o WhatsApp. Sin cobros ni Stripe.
 
 ## Configuración (variables de entorno)
 
 | Variable | Dónde | Para qué |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | **Secreto** de Cloudflare (nunca `VITE_`) | Clave de la API de Anthropic para el tutor IA. **Obligatoria.** |
+| `ANTHROPIC_API_KEY` | **Secreto** de Cloudflare (nunca `VITE_`) | Clave de la API de Anthropic para el tutor IA. **Obligatoria: no hay modo local ni respuestas prefabricadas.** Sin ella la app muestra «El tutor IA todavía no está configurado». |
 | `ANTHROPIC_MODEL` | Cloudflare (opcional) | Modelo a usar. Por defecto `claude-haiku-5-5`. |
 | `VITE_FORMSPREE_URL` | Variable de **build** | URL de tu formulario de Formspree. |
 | `VITE_CONTACT_EMAIL` | Variable de **build** (opcional) | Email que se muestra en la Política de Privacidad. |

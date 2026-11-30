@@ -1,6 +1,6 @@
 import { detectEnv } from '../lib/audio';
 
-function permissionSteps(env) {
+export function permissionSteps(env = detectEnv()) {
   if (env.ios) {
     return [
       'Toca «aA» (o el icono de ajustes) en la barra de direcciones → Ajustes del sitio web → Micrófono → Permitir.',
@@ -27,30 +27,25 @@ function permissionSteps(env) {
   ];
 }
 
+// Avisos NO bloqueantes durante la conversación (el bloqueo por permiso lo gestiona MicGate).
 export default function MicHelp({ reason, onRetry }) {
-  const env = detectEnv();
-  const blocked = ['not-allowed', 'service-not-allowed', 'denied'].includes(reason);
-
   let title;
   let steps;
-  if (blocked) {
-    title = 'El micrófono está bloqueado';
-    steps = permissionSteps(env);
-  } else if (reason === 'none' || reason === 'audio-capture') {
-    title = 'No encuentro ningún micrófono';
-    steps = ['Conecta unos auriculares con micro o comprueba que tu dispositivo tiene uno activo.', 'Mientras tanto puedes pulsar «Prefiero escribir».'];
-  } else if (reason === 'no-speech') {
+  if (reason === 'no-speech') {
     title = 'No te he oído';
-    steps = ['Acércate un poco al micro y habla con calma.', 'Si hay mucho ruido, pulsa «Prefiero escribir».'];
+    steps = ['Acércate un poco al micro y habla con calma.', 'Pulsa el micro para volver a intentarlo.'];
+  } else if (reason === 'audio-capture') {
+    title = 'No encuentro ningún micrófono';
+    steps = ['Conecta unos auriculares con micro o comprueba que tu dispositivo tiene uno activo.'];
   } else if (reason === 'network') {
     title = 'El reconocimiento de voz no responde';
-    steps = ['Comprueba tu conexión a internet y reinténtalo.', 'Puedes seguir con «Prefiero escribir».'];
-  } else if (reason === 'unsupported' || env.firefox) {
-    title = 'Tu navegador no admite reconocimiento de voz';
-    steps = ['Abre SpeakRuta en Chrome, Edge o Safari para hablar.', 'Mientras tanto puedes escribir tus respuestas.'];
+    steps = ['Comprueba tu conexión a internet y reinténtalo.'];
+  } else if (reason === 'start-failed') {
+    title = 'El micro no ha arrancado';
+    steps = ['Pulsa el micro para activarlo. Algunos navegadores necesitan un toque tuyo para empezar a escuchar.'];
   } else {
     title = 'No he podido activar el micrófono';
-    steps = ['Reinténtalo en unos segundos.', 'Si sigue fallando, pulsa «Prefiero escribir».'];
+    steps = ['Pulsa el micro para reintentarlo.'];
   }
 
   return (
@@ -61,9 +56,9 @@ export default function MicHelp({ reason, onRetry }) {
           <li key={s}>{s}</li>
         ))}
       </ul>
-      {onRetry && reason !== 'unsupported' && (
+      {onRetry && (
         <button type="button" onClick={onRetry} className="btn-ghost !min-h-[40px] !px-4 !py-2 text-sm">
-          {blocked ? 'Ya lo he activado, reintentar' : 'Volver a intentarlo'}
+          Volver a intentarlo
         </button>
       )}
     </div>

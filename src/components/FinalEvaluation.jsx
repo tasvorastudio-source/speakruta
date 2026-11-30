@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import useSpeechSynthesis from '../hooks/useSpeechSynthesis';
 import Confetti from './Confetti';
-import { Arrow, Download, Lock, Repeat } from './Icons';
+import { ThinkingBubble } from './TutorBubble';
+import { Arrow, Download, Lock, Repeat, Speaker } from './Icons';
 
 const STATUS = {
   ok: { label: 'Bien', cls: 'bg-mint/15 text-mint' },
@@ -8,11 +10,27 @@ const STATUS = {
   miss: { label: 'Por mejorar', cls: 'bg-berry/10 text-berry' },
 };
 
-// Paso C · Evaluación real de la IA + tabla comparativa + PDF de fallos + siguiente sesión.
-export default function FinalEvaluation({ evaluation, sessionNumber, locked, onDownload, onRetry, onNext }) {
-  const { rows, score, total, message, next_focus: nextFocus, weak_points: weak } = evaluation;
+function ListenNative({ text }) {
+  const { supported, speak } = useSpeechSynthesis();
+  if (!supported || !text) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => speak(text, 'en-US', 0.9)}
+      aria-label={`Escuchar nativo: ${text}`}
+      className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/20"
+    >
+      <Speaker width={14} height={14} /> 🔊 Escuchar nativo
+    </button>
+  );
+}
+
+// Paso C · Evaluación real de la IA + tabla comparativa + PDF de fallos + Sesión #2 bloqueada.
+export default function FinalEvaluation({ evaluation, sessionNumber, locked, nextPlan, onDownload, onRetry, onNext }) {
+  const { rows, score, total, message, next_focus: nextFocus, weak_points: weak, vocab } = evaluation;
   const pct = Math.round((score / total) * 100);
   const [busy, setBusy] = useState(false);
+  const nextN = sessionNumber + 1;
 
   const download = async () => {
     setBusy(true);
@@ -64,7 +82,11 @@ export default function FinalEvaluation({ evaluation, sessionNumber, locked, onD
                     <br />
                     {r.said || <em className="text-soft">(sin respuesta)</em>}
                   </td>
-                  <td className="p-3 font-semibold">{r.native}</td>
+                  <td className="p-3">
+                    <span className="font-semibold">{r.native}</span>
+                    <br />
+                    <ListenNative text={r.native} />
+                  </td>
                   <td className="p-3 text-soft">{r.why}</td>
                 </tr>
               ))}
@@ -85,6 +107,8 @@ export default function FinalEvaluation({ evaluation, sessionNumber, locked, onD
               <p>
                 <span className="block text-xs font-bold uppercase text-soft">Cómo lo dice un nativo</span>
                 <strong>{r.native}</strong>
+                <br />
+                <ListenNative text={r.native} />
               </p>
               <p>
                 <span className="block text-xs font-bold uppercase text-soft">Por qué</span>
@@ -99,20 +123,44 @@ export default function FinalEvaluation({ evaluation, sessionNumber, locked, onD
             <strong>Tus puntos débiles de hoy:</strong> {weak.join(' · ')}
           </p>
         )}
+        {vocab?.length > 0 && (
+          <p className="rounded-2xl border border-sky/40 bg-sky/10 px-4 py-3 text-sm">
+            <strong>Dijiste en español:</strong> {vocab.map((v) => `«${v.es}» → ${v.en}`).join(' · ')}
+          </p>
+        )}
 
         <button type="button" onClick={download} disabled={busy} className="btn-ghost w-full">
           <Download /> {busy ? 'Generando PDF…' : 'Descargar PDF con tus Fallos Corregidos y práctica de esta clase'}
         </button>
       </div>
 
+      {/* Bucle abierto: el título REAL de la Sesión #2, generada con los fallos que acabas de tener */}
+      {nextPlan?.state === 'loading' && (
+        <div className="card">
+          <ThinkingBubble label={`Preparando tu Sesión #${nextN} con los fallos que acabas de tener…`} />
+        </div>
+      )}
+      {nextPlan?.state === 'ready' && (
+        <div className="card space-y-2 border-sun/50 bg-sun/10 animate-pop" data-testid="locked-next">
+          <p className="chip !bg-sun/25 !text-[#a06a00] dark:!text-sun">{locked ? '🔒 Bloqueada' : 'Lista'}</p>
+          <h4 className="text-lg font-bold leading-snug">
+            {locked ? '🔒 ' : ''}Tu Sesión #{nextN} ya está lista: {nextPlan.plan.title}
+          </h4>
+          <p className="text-sm text-soft">
+            Generada con los fallos que acabas de tener en esta sesión
+            {weak?.length ? ` (${weak.join(', ')})` : ''}.
+          </p>
+        </div>
+      )}
+
       <div className="card space-y-3 border-primary/30 bg-primary/5">
         <p className="chip">Tu ruta sigue</p>
-        <h4 className="text-lg font-bold">Sesión #{sessionNumber + 1} · Adaptada a tus fallos</h4>
+        <h4 className="text-lg font-bold">Sesión #{nextN} · Adaptada a tus fallos</h4>
         <p className="text-sm text-soft">
           Tu próxima sesión trabajará: <strong className="text-ink">{nextFocus}</strong>
         </p>
         <button type="button" onClick={onNext} className="btn-primary w-full">
-          {locked && <Lock width={18} height={18} />} Abrir Sesión #{sessionNumber + 1} <Arrow width={18} height={18} />
+          {locked && <Lock width={18} height={18} />} Abrir Sesión #{nextN} <Arrow width={18} height={18} />
         </button>
         <button type="button" onClick={onRetry} className="mx-auto flex items-center gap-1.5 text-sm font-semibold text-soft hover:text-primary">
           <Repeat width={16} height={16} /> Repetir la práctica de esta sesión

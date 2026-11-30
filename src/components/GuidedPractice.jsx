@@ -1,31 +1,48 @@
 import { useState } from 'react';
 import ConversationTurn from './ConversationTurn';
+import { isUnintelligible } from '../lib/metrics';
 import { Arrow, Check } from './Icons';
 
-// Paso B · Praxis por voz guiada, manos libres, con las 5 estructuras de la sesión.
-export default function GuidedPractice({ plan, support, typing, onTypingChange, micIssue, onFixMic, onFinish }) {
+const CLARIFY_EN = "Sorry, I didn't catch that. Could you say your answer again, out loud?";
+const CLARIFY_ES = 'Perdona, no te he entendido bien. ¿Puedes repetir tu respuesta en voz alta?';
+
+// Paso B · Praxis por voz guiada, manos libres, con las estructuras de TU sesión personalizada.
+export default function GuidedPractice({ plan, support, onMicBlocked, micEpoch, onFinish }) {
   const turns = plan.turns;
   const [i, setI] = useState(0);
   const [answers, setAnswers] = useState(() => turns.map(() => ''));
   const [helps, setHelps] = useState(() => turns.map(() => false));
+  const [signals, setSignals] = useState(() => turns.map(() => null));
   const [hint, setHint] = useState(support);
+  const [clarify, setClarify] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const finished = i >= turns.length;
   const turn = turns[i];
   const answeredCount = answers.filter(Boolean).length;
 
-  const answer = (text, usedHelp) => {
+  const answer = (text, usedHelp, meta) => {
+    // Una letra suelta o ruido no es una respuesta: se pide repetir sin avanzar.
+    if (isUnintelligible(text)) {
+      setClarify(true);
+      setAttempt((a) => a + 1);
+      return;
+    }
     const a = [...answers];
     a[i] = text;
     const h = [...helps];
     h[i] = usedHelp;
+    const s = [...signals];
+    s[i] = meta;
     setAnswers(a);
     setHelps(h);
+    setSignals(s);
+    setClarify(false);
     setI(i + 1);
     setHint(support);
   };
 
-  const finish = () => onFinish({ answers, helps });
+  const finish = () => onFinish({ answers, helps, signals });
 
   return (
     <section className="card space-y-5 animate-fade-up" aria-labelledby="prac-title">
@@ -59,10 +76,10 @@ export default function GuidedPractice({ plan, support, typing, onTypingChange, 
           </button>
         </div>
       ) : (
-        <div key={turn.id}>
+        <div key={`${turn.id}-${attempt}`}>
           <ConversationTurn
-            tutorEn={turn.tutorEn}
-            tutorEs={turn.tutorEs}
+            tutorEn={clarify ? `${CLARIFY_EN} ${turn.tutorEn}` : turn.tutorEn}
+            tutorEs={clarify ? `${CLARIFY_ES} ${turn.tutorEs}` : turn.tutorEs}
             top={
               <p className="rounded-2xl border border-sun/40 bg-sun/15 px-4 py-3 text-sm font-medium">{turn.situationEs}</p>
             }
@@ -86,11 +103,9 @@ export default function GuidedPractice({ plan, support, typing, onTypingChange, 
                 Terminar y Evaluar
               </button>
             }
-            typing={typing}
-            onTypingChange={onTypingChange}
             onAnswer={answer}
-            micIssue={micIssue}
-            onFixMic={onFixMic}
+            onMicBlocked={onMicBlocked}
+            resumeKey={micEpoch}
           />
         </div>
       )}
