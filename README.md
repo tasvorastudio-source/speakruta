@@ -1,69 +1,84 @@
 # SpeakRuta
 
-Tutor de inglés hablado, paso a paso, en **una sola pantalla dinámica** para hispanohablantes.
-React + Vite + Tailwind CSS en el frontend y un **tutor IA real (Claude Haiku)** en una función de Cloudflare.
+Tutor de inglés hablado, paso a paso, en **una sola pantalla**. React + Vite + Tailwind en el frontend y, en Cloudflare, un tutor IA
+con oído real (Groq Whisper), cerebro (OpenAI / Gemini / Anthropic) y voz neuronal (OpenAI `tts-1`).
 
 ## Flujo
 
-1. **Empezar a hablar** (micrófono obligatorio, sin teclado): 4 preguntas abiertas generadas en tiempo real por la IA, que suben o bajan de dificultad según cómo respondes. Manos libres: el tutor habla, el micro se activa solo y tu respuesta se envía tras una pausa de 1,8 s. Una respuesta absurda («j», ruido) no se acepta: el tutor pide repetirla. Las palabras en español que digas se detectan, se traducen al inglés nativo y se guardan para reforzar.
-2. **Email** justo antes del diagnóstico (a Formspree + respaldo local).
-3. **Diagnóstico honesto**: lo que has demostrado de verdad. Si dices poco, no se inventa ningún acierto.
-4. **Sesiones infinitas** (`Sesión #N · Tu Ruta Personal`): guía personal + PDF (solo tus fallos reales) → práctica por voz → evaluación real + PDF de fallos. Al terminar se muestra el título real de la Sesión #N+1, ya generada con los fallos que acabas de tener (bloqueada tras el Plan Pro).
-5. **Plan Pro (5,99 €/mes)**: lista privada de acceso anticipado por email o WhatsApp. Sin cobros ni Stripe.
+1. **Objetivo (1 toque):** 💼 Trabajo y Entrevistas · ✈️ Viajar y Vivir Fuera · 🗣️ Conversación y Fluidez Real, más una meta concreta opcional. Se envía en cada llamada a `/api/tutor`. Aviso de consentimiento de audio antes de empezar.
+2. **Diagnóstico por voz:** 4 preguntas abiertas y adaptativas. Una respuesta absurda («j», ruido) se rechaza y se pide repetir. Las palabras en español se detectan y se enseñan en inglés nativo.
+3. **Cada sesión** (ruta infinita, `Sesión #N · Tu Ruta Personal`):
+   - **Fase 1 · Calentamiento (2 min):** 4 estructuras clave personalizadas con tus fallos reales y tu objetivo (🔊 + Guía PDF).
+   - **Fase 2 · Conversación (máx. 7 min / 8 turnos):** charla natural; el tutor reacciona, sigue el hilo y corrige al instante.
+   - **Fase 3 · ⚡ Ronda Relámpago (30 s):** 5 s por frase con tus 2-3 fallos reales y autoevaluación. Sin llamadas a la API para evaluarla.
+   - **Evaluación + PDF de fallos + Sesión #N+1 bloqueada** (título real, generada con tus fallos) tras el Plan Pro (5,99 €/mes, lista de acceso anticipado).
 
-## Configuración (variables de entorno)
+## Voz
 
-| Variable | Dónde | Para qué |
-|---|---|---|
-| `ANTHROPIC_API_KEY` | **Secreto** de Cloudflare (nunca `VITE_`) | Clave de la API de Anthropic para el tutor IA. **Obligatoria: no hay modo local ni respuestas prefabricadas.** Sin ella la app muestra «El tutor IA todavía no está configurado». |
-| `ANTHROPIC_MODEL` | Cloudflare (opcional) | Modelo a usar. Por defecto `claude-haiku-5-5`. |
-| `VITE_FORMSPREE_URL` | Variable de **build** | URL de tu formulario de Formspree. |
-| `VITE_CONTACT_EMAIL` | Variable de **build** (opcional) | Email que se muestra en la Política de Privacidad. |
-| `VITE_UNLOCK_ALL` | Variable de **build** (solo pruebas) | `true` salta el Plan Pro para probar sesiones ilimitadas. No lo actives en producción. |
+- **Oído:** `MediaRecorder` (webm en Chrome/Edge/Firefox, mp4 en Safari/iOS) → `/api/transcribe` → Groq `whisper-large-v3-turbo`. Un solo micro abierto toda la sesión; corte automático tras **1,8 s** de pausa (`AnalyserNode`), tope de **25 s** por turno. Botones de rescate: «Ya terminé» y «Me interrumpieron (reiniciar turno)».
+- **Voz del profesor:** `/api/speak` → OpenAI `tts-1`, voz `nova`. Solo pronuncia **textos firmados por `/api/tutor`** (no es un proxy abierto). Si falla, se usa la voz del navegador.
 
-En Cloudflare: *Settings → Variables and Secrets*. `ANTHROPIC_API_KEY` debe ser de tipo **Secret**. Las `VITE_*` se leen al construir, así que hay que volver a desplegar tras cambiarlas.
+## Variables de entorno (Cloudflare → Settings → Variables and Secrets; tipo *Secret*)
 
-## Desplegar en Cloudflare
+| Variable | Para qué |
+|---|---|
+| `OPENAI_API_KEY` | Cerebro (`gpt-4o-mini`, motor prioritario) **y** voz `tts-1`. |
+| `GROQ_API_KEY` | Transcripción (Whisper). **Obligatoria para hablar.** |
+| `GEMINI_API_KEY` / `ANTHROPIC_API_KEY` | Motores de IA alternativos. Prioridad: OpenAI > Gemini > Anthropic. Para cambiar, quita una clave y pon otra. |
+| `SIGNING_SECRET` | Recomendada: texto largo aleatorio. Firma sesiones y voces. Si no existe, se deriva de una clave de IA (al rotarla se invalidan las sesiones abiertas). |
+| `OPENAI_MODEL`, `GEMINI_MODEL`, `ANTHROPIC_MODEL`, `WHISPER_MODEL`, `TTS_MODEL`, `TTS_VOICE`, `TTS_SPEED` | Opcionales. |
+| `WHISPER_LANGUAGE` | Opcional (p. ej. `en`). Por defecto idioma automático, para admitir palabras en español. |
+| `SPEAK_DISABLED=true` | Interruptor de emergencia: desactiva la voz neuronal (la app usa la del navegador). |
+| `VITE_FORMSPREE_URL`, `VITE_CONTACT_EMAIL`, `VITE_UNLOCK_ALL` | Variables de **build** (ver `.env.example`). |
 
-El repositorio incluye `wrangler.jsonc` + `worker/index.js`: sirve `dist` como estáticos y atiende `POST /api/tutor`.
+## Topes de uso y margen
 
-- Build command: `npm run build`
-- Deploy command: `npx wrangler deploy`
+| Tope | Valor |
+|---|---|
+| Grabación por turno | 25 s (1 MB) |
+| Clase | 8 turnos / 7 minutos |
+| Voz neuronal por clase | ~3.200 caracteres (cliente) y solo textos firmados; las repeticiones salen de caché |
+| Diagnóstico gratuito | 1 al día por dispositivo (y 4 por IP) |
+| Sesiones | 2 al día y 60 al mes (`CLASSES_PER_DAY`, `CLASSES_PER_MONTH`; `FREE_DIAGNOSES_PER_DAY`, `FREE_DIAGNOSES_PER_IP_DAY`) |
 
-La misma lógica está en `functions/api/tutor.js`, que también funciona como Pages Function si usas un proyecto de Cloudflare Pages.
+Coste estimado de una clase al máximo: ≈ $0,045 (voz ≈ 80 %). 60 clases/mes ≈ $2,7; uso típico ≈ $2,0.
 
-> **Protege tu gasto:** `/api/tutor` solo acepta peticiones del mismo origen, pero conviene añadir una regla de *Rate limiting* en Cloudflare (Security → WAF → Rate limiting rules) sobre `/api/tutor`, y poner un límite de gasto en tu cuenta de Anthropic.
+### ⚠️ Los topes DIARIOS y MENSUALES necesitan un KV
+
+Sin él siguen activos el token de sesión, los límites de tamaño/duración y la voz solo para textos firmados, pero los contadores por día/mes **no** se aplican. Para activarlos:
+
+```bash
+npx wrangler kv namespace create LIMITS
+```
+
+y añade a `wrangler.jsonc` el `id` que devuelve:
+
+```jsonc
+"kv_namespaces": [{ "binding": "LIMITS", "id": "<ID_DEL_KV>" }]
+```
+
+El plan gratuito de KV permite 1.000 escrituras/día (≈ 350 inicios de sesión al día; cada inicio escribe 2). Solo se guardan hashes.
+
+## Desplegar
+
+`wrangler.jsonc` + `worker/index.js` sirven `dist` y atienden `/api/tutor`, `/api/transcribe` y `/api/speak`.
+Build: `npm run build` · Deploy: `npx wrangler deploy`. La misma lógica está en `functions/api/` si usas Cloudflare Pages.
 
 ## Desarrollo local
 
 ```bash
 npm install
-echo "ANTHROPIC_API_KEY=tu_clave" > .dev.vars   # solo local, ya está en .gitignore
-npm run build && npx wrangler dev                # web + API en http://localhost:8787
+printf 'OPENAI_API_KEY=...\nGROQ_API_KEY=...\n' > .dev.vars   # ya está en .gitignore
+npm run build && npx wrangler dev                           # web + API en http://localhost:8787
 ```
-
-`npm run dev` (Vite) reenvía `/api` a `wrangler dev` en el puerto 8787.
-
-## Contactos (Formspree)
-
-Cada email/WhatsApp se guarda en `localStorage` como respaldo y se envía a Formspree con `origen` (`diagnostico` / `acceso-anticipado`), `canal`, `email` o `whatsapp` y datos de contexto. Si falla, se reintenta en la siguiente visita. La lista de espera es privada: no se muestra ningún contador.
-
-## PDFs
-
-Se descargan directamente como archivo `.pdf` (jsPDF, cargado solo cuando se pulsa el botón).
-
-## Voz
-
-Web Speech API nativa (Chrome, Edge, Safari/iOS). Si el micro está bloqueado se muestra cómo activarlo según el dispositivo. Firefox no tiene reconocimiento de voz: ahí se escribe.
 
 ## Estructura
 
 ```
-functions/api/tutor.js   # cerebro IA (Claude Haiku): diagnóstico, sesiones y evaluación
-worker/index.js          # entrada del Worker (wrangler deploy)
-src/
-├── App.jsx              # pantalla única, orquesta el flujo
-├── components/          # UI
-├── hooks/               # useVoiceTurn (manos libres), useSpeechSynthesis
-└── lib/                 # tutorApi, audio, métricas, PDFs, contactos
+functions/api/{tutor,transcribe,speak}.js   # IA, oído y voz
+server/{errors,sign,limits}.js              # errores, firmas HMAC, topes
+worker/index.js                             # rutas del Worker
+src/lib/{audioEngine,vad,transcribe,session,tutorApi,pdf}.js
+src/hooks/{useVoiceTurn,useSpeechSynthesis}.js
+src/components/…                            # UI
 ```

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { queryMicState, requestMic, watchMicPermission, detectEnv } from '../lib/audio';
+import { queryMicState, watchMicPermission, detectEnv } from '../lib/audio';
+import { initAudio } from '../lib/audioEngine';
 import { permissionSteps } from './MicHelp';
 import { LogoMark } from './Logo';
 import { Mic } from './Icons';
@@ -20,10 +21,10 @@ export default function MicGate({ reason, onGranted }) {
   const retry = async () => {
     setBusy(true);
     setMsg('');
-    const r = await requestMic();
+    const r = await initAudio(); // dentro del toque: reabre el micro y desbloquea el audio
     setBusy(false);
-    if (r === 'ok' || r === 'unknown') grant();
-    else if (r === 'none') setMsg('Sigo sin encontrar ningún micrófono en tu dispositivo.');
+    if (r === 'ok') grant();
+    else if (r === 'none') setMsg('Sigo sin encontrar ningún micrófono disponible (o lo está usando otra app).');
     else setMsg('Todavía no tengo acceso al micrófono. Actívalo en los ajustes del navegador y vuelve a pulsar.');
   };
 
@@ -59,13 +60,13 @@ export default function MicGate({ reason, onGranted }) {
         </span>
         <div className="space-y-2">
           <h2 id="gate-mic-title" className="text-2xl font-extrabold">
-            {unsupported ? 'Tu navegador no admite voz' : none ? 'No encuentro tu micrófono' : 'Necesitamos tu micrófono'}
+            {unsupported ? 'Tu navegador no admite grabar audio' : none ? 'No encuentro tu micrófono' : 'Necesitamos tu micrófono'}
           </h2>
           <p className="text-soft">
             {unsupported
-              ? 'SpeakRuta mide tu fluidez hablando y necesita el reconocimiento de voz del navegador. Ábrela en Chrome, Edge o Safari.'
+              ? 'SpeakRuta mide tu fluidez hablando y necesita poder grabar audio. Ábrela en una versión reciente de Chrome, Edge, Firefox o Safari (iOS 14.5 o superior).'
               : none
-                ? 'Conecta un micrófono (o unos auriculares con micro) y vuelve a intentarlo.'
+                ? 'Conecta un micrófono (o unos auriculares con micro), cierra otras apps que lo usen y vuelve a intentarlo.'
                 : 'SpeakRuta es una app para hablar: sin micrófono no podemos medir tu inglés real. No puedes continuar hasta que lo actives.'}
           </p>
         </div>

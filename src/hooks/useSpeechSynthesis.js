@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { playSpeech, stopSpeech } from '../lib/audioEngine';
+import { getToken, sigFor } from '../lib/session';
 
 // Voces más naturales primero (el orden importa). "Natural" cubre las voces neuronales de Edge/Windows.
 const PREFERRED_EN = ['Google US English', 'Samantha', 'Daniel', 'Natural'];
@@ -35,33 +37,68 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   }
 }
 
-/** Texto → voz (inglés/español) con la Web Speech API nativa. */
-export default function useSpeechSynthesis() {
-  const supported = typeof window !== 'undefined' && 'speechSynthesis' in window;
-  const [speaking, setSpeaking] = useState(false);
-
-  const cancel = useCallback(() => {
-    if (!supported) return;
-    window.speechSynthesis.cancel();
-    setSpeaking(false);
-  }, [supported]);
-
-  const speak = useCallback(
-    (text, lang = 'en-US', rate = TUTOR_RATE) => {
-      if (!supported || !text) return;
+/** Habla con la voz del navegador (respaldo y español). Devuelve una promesa que se resuelve al terminar. */
+export function browserSpeak(text, lang = 'en-US', rate = TUTOR_RATE) {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return resolve();
+    try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       u.lang = lang;
       u.rate = rate;
       const voice = pickVoice(lang);
       if (voice) u.voice = voice;
-      u.onstart = () => setSpeaking(true);
-      u.onend = () => setSpeaking(false);
-      u.onerror = () => setSpeaking(false);
+      const timer = setTimeout(resolve, Math.min(25000, 4000 + text.length * 90));
+      const end = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      u.onend = end;
+      u.onerror = end;
       window.speechSynthesis.speak(u);
-    },
-    [supported],
-  );
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export const cancelBrowserSpeech = () => {
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  } catch {
+    /* nada */
+  }
+};
+
+/**
+ * Texto → voz. El inglés que viene firmado del servidor se pronuncia con la voz neuronal (tts-1, voz nova);
+ * si no hay firma, falla la red o se llega al tope, se usa la voz del navegador. El español usa la del navegador.
+ */
+export default function useSpeechSynthesis() {
+  const supported = typeof window !== 'undefined';
+  const [speaking, setSpeaking] = useState(false);
+
+  const cancel = useCallback(() => {
+    stopSpeech();
+    cancelBrowserSpeech();
+    setSpeaking(false);
+  }, []);
+
+  const speak = useCallback((text, lang = 'en-US', rate = TUTOR_RATE) => {
+    if (!text) return;
+    setSpeaking(true);
+    const fallback = () => browserSpeak(text, lang, rate).finally(() => setSpeaking(false));
+    if (lang.toLowerCase().startsWith('en') && sigFor(text) && getToken()) {
+      stopSpeech();
+      cancelBrowserSpeech();
+      playSpeech(text)
+        .then(() => setSpeaking(false))
+        .catch(fallback); // sin red / sin saldo / tope: voz del navegador
+      return;
+    }
+    stopSpeech();
+    fallback();
+  }, []);
 
   useEffect(() => cancel, [cancel]);
 

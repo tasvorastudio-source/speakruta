@@ -2,7 +2,7 @@ import { useState } from 'react';
 import useSpeechSynthesis from '../hooks/useSpeechSynthesis';
 import { Arrow, Download, Speaker } from './Icons';
 
-// Paso A · Guía rápida: se construye SOLO con tus fallos reales detectados.
+// Fase 1 · Calentamiento y estructuras clave: se construye SOLO con tus fallos reales detectados y tu objetivo.
 export default function StudyGuide({ plan, onDownload, onNext }) {
   const { supported, speak } = useSpeechSynthesis();
   const [busy, setBusy] = useState(false);
@@ -20,10 +20,10 @@ export default function StudyGuide({ plan, onDownload, onNext }) {
     <section className="card space-y-5 animate-fade-up" aria-labelledby="guide-title">
       <header>
         <h3 id="guide-title" className="text-xl font-bold">
-          Paso A · Tu guía rápida personal
+          Fase 1 · Calentamiento y estructuras clave
         </h3>
         <p className="mt-1 text-soft">
-          Esta guía sale solo de tus fallos reales, no de frases genéricas. {plan.goal}
+          Antes de hablar (2 min): 4 frases para «{plan.topic}», construidas solo con tus fallos reales. {plan.goal}
         </p>
       </header>
 
@@ -69,7 +69,7 @@ export default function StudyGuide({ plan, onDownload, onNext }) {
           <Download /> {busy ? 'Generando PDF…' : 'Descargar Guía PDF de la Clase'}
         </button>
         <button type="button" onClick={onNext} className="btn-primary">
-          Ya la he mirado, ¡a hablar! <Arrow width={18} height={18} />
+          Estoy listo, ¡a conversar! <Arrow width={18} height={18} />
         </button>
       </div>
     </section>

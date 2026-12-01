@@ -33,16 +33,22 @@ export default function MicHelp({ reason, onRetry }) {
   let steps;
   if (reason === 'no-speech') {
     title = 'No te he oído';
-    steps = ['Acércate un poco al micro y habla con calma.', 'Pulsa el micro para volver a intentarlo.'];
+    steps = ['Acércate un poco al micro y habla con calma.', 'Pulsa el micro para volver a intentarlo, o usa «Me interrumpieron» para reiniciar.'];
   } else if (reason === 'audio-capture') {
     title = 'No encuentro ningún micrófono';
     steps = ['Conecta unos auriculares con micro o comprueba que tu dispositivo tiene uno activo.'];
+  } else if (reason === 'transcribe-failed') {
+    title = 'No he podido enviar tu audio';
+    steps = ['Comprueba tu conexión a internet y pulsa «Volver a intentarlo»: reenviaré tu misma grabación.'];
+  } else if (reason === 'session-expired') {
+    title = 'Tu sesión ha caducado';
+    steps = ['Recarga la página para empezar de nuevo.'];
   } else if (reason === 'network') {
     title = 'El reconocimiento de voz no responde';
     steps = ['Comprueba tu conexión a internet y reinténtalo.'];
   } else if (reason === 'start-failed') {
     title = 'El micro no ha arrancado';
-    steps = ['Pulsa el micro para activarlo. Algunos navegadores necesitan un toque tuyo para empezar a escuchar.'];
+    steps = ['Pulsa el micro para activarlo. Algunos navegadores necesitan un toque tuyo para empezar a grabar.'];
   } else {
     title = 'No he podido activar el micrófono';
     steps = ['Pulsa el micro para reintentarlo.'];

@@ -1,9 +1,10 @@
 import { Check } from './Icons';
 
 const STEPS = [
-  { id: 'A', label: 'Guía rápida' },
-  { id: 'B', label: 'Praxis por voz' },
-  { id: 'C', label: 'Evaluación' },
+  { id: 'A', label: 'Calentamiento' },
+  { id: 'B', label: 'Conversación' },
+  { id: 'C', label: 'Relámpago' },
+  { id: 'D', label: 'Evaluación' },
 ];
 
 export default function LessonStepper({ step, sessionNumber, title, free }) {
@@ -17,7 +18,7 @@ export default function LessonStepper({ step, sessionNumber, title, free }) {
         </p>
         <h2 className="mt-2 text-2xl font-extrabold">{title}</h2>
       </div>
-      <ol className="grid grid-cols-3 gap-2" aria-label="Pasos de la sesión">
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Fases de la sesión">
         {STEPS.map((s, i) => {
           const done = i < current;
           const active = i === current;

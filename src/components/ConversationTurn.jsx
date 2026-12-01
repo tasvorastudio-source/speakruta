@@ -8,14 +8,16 @@ import { Mic, Speaker } from './Icons';
 
 const STATUS = {
   speaking: { label: 'El tutor está hablando…', sub: 'Cuando termine, tu micro se activará solo.' },
-  listening: { label: 'Te escucho…', sub: 'Habla con calma: enviaré tu respuesta cuando hagas una pausa.' },
+  listening: { label: 'Te escucho…', sub: 'Habla con calma: tras 1,8 s de pausa envío tu respuesta solo.' },
+  transcribing: { label: 'Entendiendo lo que has dicho…', sub: '' },
   sending: { label: 'Enviando tu respuesta…', sub: '' },
   idle: { label: 'Toca el micro para hablar', sub: '' },
 };
 
 /**
- * Un turno completo, SOLO por voz: el tutor habla, el micro se activa solo y la respuesta
- * se envía tras una pausa natural. No hay cuadro de texto: hablar es lo que mide tu nivel.
+ * Un turno completo, SOLO por voz y manos libres: el tutor habla, el micro se activa solo y tu respuesta
+ * se envía tras una pausa de 1,8 s. Sin cuadro de texto. Solo hay dos rescates discretos:
+ * "Ya terminé" (por si hay ruido) y "Me interrumpieron (reiniciar turno)".
  */
 export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, onAnswer, onMicBlocked, resumeKey }) {
   const [help, setHelp] = useState(false);
@@ -31,7 +33,7 @@ export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, o
   // Si el micro falla por permiso: ¿está bloqueado de verdad o solo hace falta un toque?
   const blockedError = v.error === 'not-allowed' || v.error === 'service-not-allowed';
   useEffect(() => {
-    if (!blockedError) return;
+    if (!blockedError) return undefined;
     let cancelled = false;
     checkMicPermission().then((s) => {
       if (cancelled) return;
@@ -57,10 +59,10 @@ export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, o
   const circleAction = () => {
     setNeedsTap(false);
     if (v.phase === 'speaking') v.skipSpeech();
-    else if (v.phase === 'listening') v.finishNow();
     else if (v.phase === 'idle') v.startListening();
   };
   const showHelp = v.error && !blockedError;
+  const busy = v.phase === 'transcribing' || v.phase === 'sending';
 
   return (
     <div className="space-y-5">
@@ -86,28 +88,53 @@ export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, o
             <button
               type="button"
               onClick={circleAction}
-              disabled={v.phase === 'sending'}
+              disabled={busy || v.phase === 'listening'}
               aria-label={status.label}
               data-testid="mic-button"
-              className={`relative flex h-16 w-16 items-center justify-center rounded-full text-white shadow-pop transition active:scale-95 disabled:opacity-60 ${
+              className={`relative flex h-16 w-16 items-center justify-center rounded-full text-white shadow-pop transition active:scale-95 disabled:opacity-80 ${
                 v.phase === 'speaking' ? 'bg-primary' : 'bg-coral'
               }`}
             >
               {v.phase === 'speaking' ? <Speaker width={28} height={28} className="animate-pulse" /> : <Mic width={28} height={28} />}
             </button>
           </div>
-          <div className="min-w-0 text-sm">
+          <div className="min-w-0 flex-1 text-sm">
             <p className="font-bold">{needsTap && v.phase === 'idle' ? 'Micro listo: toca y habla' : status.label}</p>
             <p className="text-soft">
               {needsTap && v.phase === 'idle' ? 'Tu navegador necesita un toque tuyo para activar el micro.' : status.sub}
             </p>
+            {v.phase === 'listening' && (
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
+                <div className="h-full rounded-full bg-coral transition-[width] duration-100" style={{ width: `${Math.round(v.level * 100)}%` }} data-testid="level" />
+              </div>
+            )}
           </div>
         </div>
+
         {v.heard && (
           <p className="rounded-2xl border border-dashed border-primary/40 bg-primary/5 px-4 py-3 text-base italic" data-testid="heard">
             “{v.heard}”
           </p>
         )}
+
+        {/* Rescates discretos: sin botón de pausa */}
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          {v.phase === 'listening' && (
+            <button type="button" onClick={v.finishNow} className="btn-ghost !min-h-[40px] !px-4 !py-2 text-sm" data-testid="finish-now">
+              Ya terminé
+            </button>
+          )}
+          {(v.phase === 'listening' || v.phase === 'idle') && (
+            <button
+              type="button"
+              onClick={v.restartTurn}
+              className="text-sm text-soft underline underline-offset-4 hover:text-primary"
+              data-testid="restart-turn"
+            >
+              Me interrumpieron (reiniciar turno)
+            </button>
+          )}
+        </div>
       </div>
 
       {bottom}

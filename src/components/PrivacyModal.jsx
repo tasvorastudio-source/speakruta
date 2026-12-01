@@ -49,46 +49,55 @@ export default function PrivacyModal({ onClose }) {
 
           <Item title="Qué datos recogemos">
             <p>
-              Tu <strong className="text-ink">email</strong> (para desbloquear tu diagnóstico) y, si te apuntas al Acceso Anticipado del
-              Plan Pro, tu <strong className="text-ink">email o WhatsApp</strong>. También procesamos el texto de lo que dices al tutor
-              durante las sesiones.
+              Tu <strong className="text-ink">email</strong> (para desbloquear tu diagnóstico) y, si te apuntas al Acceso Anticipado del Plan Pro, tu{' '}
+              <strong className="text-ink">email o WhatsApp</strong>. Tu <strong className="text-ink">objetivo</strong> (y la meta concreta que escribas), tu{' '}
+              <strong className="text-ink">voz</strong> mientras hablas con el tutor y el <strong className="text-ink">texto</strong> de lo que dices.
+            </p>
+          </Item>
+          <Item title="Tu voz (audio)">
+            <p>
+              El micrófono solo graba durante tus turnos de conversación, con el micro del navegador activo. Cada grabación (de 25 segundos como máximo) se envía
+              a nuestro servidor y de ahí a <strong className="text-ink">Groq</strong> (EE. UU.) para convertirla en texto.{' '}
+              <strong className="text-ink">SpeakRuta no guarda tus audios</strong>: se descartan al transcribirlos. Groq los trata según su propia política de
+              privacidad. Pedimos tu consentimiento expreso antes de empezar.
             </p>
           </Item>
           <Item title="Para qué los usamos">
             <p>
-              Enviarte tu diagnóstico y tu PDF de repaso, avisarte del lanzamiento del Plan Pro y escribirte novedades de SpeakRuta.
-              No vendemos tus datos ni los cedemos con fines publicitarios. Hoy no se realiza ningún cobro.
+              Hablar contigo, corregirte, generar tu diagnóstico y tus guías en PDF, enviarte tu diagnóstico, avisarte del lanzamiento del Plan Pro y escribirte
+              novedades de SpeakRuta. No vendemos tus datos ni los cedemos con fines publicitarios. Hoy no se realiza ningún cobro.
             </p>
           </Item>
           <Item title="Base legal">
-            <p>Tu consentimiento, que das al enviarnos tu contacto. Puedes retirarlo en cualquier momento.</p>
+            <p>Tu consentimiento (al marcar la casilla de audio y al enviarnos tu contacto). Puedes retirarlo en cualquier momento.</p>
           </Item>
           <Item title="Quién procesa tus datos">
             <ul className="list-disc space-y-1 pl-5">
               <li>
+                <strong className="text-ink">Groq</strong>: transcribe tu voz a texto.
+              </li>
+              <li>
+                <strong className="text-ink">OpenAI</strong> (u otro proveedor de IA que usemos, como Google Gemini o Anthropic): recibe el texto de tus respuestas y tu
+                objetivo para generar las preguntas, correcciones y evaluaciones, y genera la voz del profesor a partir del texto del tutor. No les enviamos tu email.
+              </li>
+              <li>
                 <strong className="text-ink">Formspree</strong>: recibe los formularios con tu email o WhatsApp.
               </li>
               <li>
-                <strong className="text-ink">Cloudflare</strong>: aloja la web y la función del tutor.
-              </li>
-              <li>
-                <strong className="text-ink">Anthropic (Claude)</strong>: recibe el texto de tus respuestas para generar preguntas,
-                diagnóstico y evaluaciones. Su API no lleva tu email.
-              </li>
-              <li>
-                <strong className="text-ink">Tu navegador</strong>: la voz se convierte en texto con el servicio de reconocimiento de voz
-                de tu navegador (Google en Chrome/Edge, Apple en Safari). SpeakRuta no guarda ningún audio.
+                <strong className="text-ink">Cloudflare</strong>: aloja la web y las funciones del servidor.
               </li>
             </ul>
+            <p>Estos proveedores pueden estar en EE. UU. y se rigen por sus propias políticas de privacidad.</p>
           </Item>
-          <Item title="Datos en tu dispositivo">
+          <Item title="Datos en tu dispositivo y topes de uso">
             <p>
-              Guardamos una copia de tu contacto y tu preferencia de tema en el almacenamiento local de tu navegador. No usamos cookies
-              publicitarias ni de seguimiento.
+              Guardamos en tu navegador un identificador aleatorio de dispositivo, tu objetivo, tu consentimiento, tu tema y una copia de tu contacto. Para limitar el
+              uso (1 diagnóstico gratuito al día y un máximo de sesiones por día y mes) podemos guardar durante un máximo de 35 días contadores asociados a una versión
+              cifrada (hash) de ese identificador y de tu IP, nunca los valores originales. No usamos cookies publicitarias ni de seguimiento.
             </p>
           </Item>
           <Item title="Cuánto tiempo los conservamos">
-            <p>Hasta que pidas la baja o, como máximo, 24 meses desde tu último contacto con nosotros.</p>
+            <p>Tu contacto, hasta que pidas la baja o, como máximo, 24 meses desde tu último contacto con nosotros. Los audios no se conservan.</p>
           </Item>
           <Item title="Tus derechos">
             <p>

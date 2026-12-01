@@ -14,23 +14,6 @@ export async function requestMic() {
   }
 }
 
-/**
- * Se llama desde un clic del usuario ("Empezar a hablar"):
- * "desbloquea" la voz del tutor en iOS/Safari y pide el permiso de micrófono.
- */
-export async function prepareAudio() {
-  try {
-    if ('speechSynthesis' in window) {
-      const u = new SpeechSynthesisUtterance(' ');
-      u.volume = 0;
-      window.speechSynthesis.speak(u);
-    }
-  } catch {
-    /* nada */
-  }
-  return { mic: await requestMic() };
-}
-
 /** Estado del permiso SIN mostrar ningún aviso: 'granted' | 'denied' | 'prompt' | null (no disponible). */
 export async function queryMicState() {
   try {

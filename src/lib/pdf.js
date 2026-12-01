@@ -1,4 +1,6 @@
 // PDFs A4 que se descargan directamente como archivo .pdf (jsPDF, sin diálogo de impresión).
+import { goalLabel } from './session';
+
 // jsPDF se carga bajo demanda para no engordar la carga inicial de la web.
 
 const BRAND = [91, 61, 245];
@@ -170,10 +172,11 @@ async function createBuilder(label) {
 export async function downloadStudyGuide(plan, sessionNumber) {
   const b = await createBuilder(`Sesión #${sessionNumber} · Guía de estudio`);
   b.h1(plan.title);
+  if (goalLabel()) b.text(`Objetivo: ${goalLabel()}`, { size: 9.5, bold: true, color: BRAND, gap: 0.5 });
   b.text(plan.goal, { color: SOFT, gap: 1 });
   b.text('Esta guía sale solo de tus fallos reales detectados, no de frases genéricas.', { size: 9.5, color: SOFT, gap: 3 });
 
-  b.h2('Las 5 estructuras clave para tus fallos');
+  b.h2(`Las ${plan.structures.length} estructuras clave para tus fallos`);
   b.table(
     [
       { label: '#', w: 0.05 },
@@ -218,6 +221,7 @@ export async function downloadMistakesPdf(plan, evaluation, analysis, sessionNum
   const fails = evaluation.rows.filter((r) => r.status !== 'ok');
 
   b.h1('Tus fallos corregidos');
+  if (goalLabel()) b.text(`Objetivo: ${goalLabel()}`, { size: 9.5, bold: true, color: BRAND, gap: 0.5 });
   b.text(`${plan.title} · Resultado: ${evaluation.score}/${evaluation.total}. ${evaluation.message}`, { color: SOFT, gap: 3 });
 
   b.h2('Lo que dijiste -> Cómo lo dice un nativo -> Por qué');
@@ -251,6 +255,18 @@ export async function downloadMistakesPdf(plan, evaluation, analysis, sessionNum
         { label: 'En inglés se dice', w: 0.6 },
       ],
       vocab.map((v) => [{ t: v.es, color: BERRY, bold: true }, { t: v.en, bold: true }]),
+    );
+  }
+
+  if (evaluation.blitz?.length) {
+    b.h2('Ronda relámpago: tus reflejos');
+    b.table(
+      [
+        { label: 'Idea en español', w: 0.34 },
+        { label: 'Cómo lo dice un nativo', w: 0.46 },
+        { label: 'Tú', w: 0.2 },
+      ],
+      evaluation.blitz.map((x) => [x.es, { t: x.native, bold: true }, { t: x.ok ? 'Bien' : 'A repasar', color: x.ok ? MINT : BERRY, bold: true }]),
     );
   }
 

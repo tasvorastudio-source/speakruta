@@ -25,7 +25,7 @@ function ListenNative({ text }) {
   );
 }
 
-// Paso C · Evaluación real de la IA + tabla comparativa + PDF de fallos + Sesión #2 bloqueada.
+// Evaluación final · real de la IA + tabla comparativa + PDF de fallos + Sesión #2 bloqueada.
 export default function FinalEvaluation({ evaluation, sessionNumber, locked, nextPlan, onDownload, onRetry, onNext }) {
   const { rows, score, total, message, next_focus: nextFocus, weak_points: weak, vocab } = evaluation;
   const pct = Math.round((score / total) * 100);
@@ -48,7 +48,7 @@ export default function FinalEvaluation({ evaluation, sessionNumber, locked, nex
       <div className="card space-y-4">
         <header className="text-center">
           <h3 id="eval-title" className="text-xl font-bold">
-            Paso C · Evaluación final
+            Evaluación final
           </h3>
           <p className="mt-3 font-display text-6xl font-extrabold text-gradient" data-testid="score">
             {score}/{total}

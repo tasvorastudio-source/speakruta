@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from 'react';
+import { callTutor } from '../lib/tutorApi';
+import useSpeechSynthesis from '../hooks/useSpeechSynthesis';
+import ConversationTurn from './ConversationTurn';
+import CorrectionChip from './CorrectionChip';
+import VocabNote from './VocabNote';
+import TutorBubble, { ThinkingBubble } from './TutorBubble';
+import TutorErrorCard from './TutorErrorCard';
+import { Arrow } from './Icons';
+
+export const MAX_TURNS = 8;
+export const MAX_MS = 7 * 60 * 1000; // 7 minutos
+
+const fmt = (ms) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+function Closing({ line, correction, vocab, onContinue }) {
+  const { speak } = useSpeechSynthesis();
+  useEffect(() => {
+    speak(line.en, 'en-US');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return (
+    <div className="space-y-4 animate-fade-up">
+      <CorrectionChip correction={correction} />
+      <VocabNote items={vocab} />
+      <TutorBubble en={line.en} />
+      <button type="button" onClick={onContinue} className="btn-primary w-full text-base" data-testid="to-blitz">
+        Continuar <Arrow width={18} height={18} />
+      </button>
+    </div>
+  );
+}
+
+// Fase 2 · Conversación real: máx. 8 turnos / 7 minutos. El tutor reacciona, sigue el hilo y corrige al instante.
+export default function ClassConversation({ plan, profile, onFinish, onMicBlocked, micEpoch }) {
+  const [turns, setTurns] = useState([]); // turnos aceptados [{tutor, learner, correction, vocab, signals}]
+  const [base, setBase] = useState(plan.opener); // la línea del tutor que se está contestando
+  const [say, setSay] = useState({ ...plan.opener, clarify: false });
+  const [lastCorrection, setLastCorrection] = useState(null);
+  const [vocabNote, setVocabNote] = useState([]);
+  const [lastAnswer, setLastAnswer] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [closing, setClosing] = useState(null);
+  const [remaining, setRemaining] = useState(MAX_MS);
+  const startRef = useRef(Date.now());
+  const retryRef = useRef(null);
+
+  useEffect(() => {
+    const id = setInterval(() => setRemaining(Math.max(0, MAX_MS - (Date.now() - startRef.current))), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const request = async (params, history) => {
+    retryRef.current = () => request(params, history);
+    setLoading(true);
+    setError(null);
+    setSay(null);
+    try {
+      const r = await callTutor('chat_turn', {
+        plan: { title: plan.title, topic: plan.topic, phrases: plan.structures.map((s) => s.example) },
+        history: history.slice(-6).map((t) => ({ tutor: t.tutor, learner: t.learner, correction: t.correction })),
+        faults: profile.faults.slice(0, 6),
+        ...params,
+      });
+      if (!r.understood) {
+        // Respuesta absurda o ininteligible: no se cuenta el turno, el tutor pide repetir
+        setSay({ en: r.en, es: r.es, clarify: true });
+        setAttempt((a) => a + 1);
+        setLoading(false);
+        return;
+      }
+      const accepted = { tutor: params.pending.tutor, learner: params.pending.a, correction: r.correction, vocab: r.vocab, signals: params.pending.signals };
+      setTurns([...history, accepted]);
+      setLastCorrection(r.correction);
+      setVocabNote(r.vocab);
+      if (r.done) {
+        setClosing({ en: r.en, es: r.es });
+        setLoading(false);
+        return;
+      }
+      setBase({ en: r.en, es: r.es });
+      setSay({ en: r.en, es: r.es, clarify: false });
+      setAttempt((a) => a + 1);
+      setLoading(false);
+    } catch (e) {
+      setError(e);
+    }
+  };
+
+  const answer = (a, help, meta) => {
+    setLastAnswer(a);
+    const turnNumber = turns.length + 1;
+    const final = turnNumber >= MAX_TURNS || Date.now() - startRef.current >= MAX_MS;
+    request({ pending: { tutor: base.en, a, help, signals: meta }, turnNumber, final }, turns);
+  };
+
+  const n = Math.min(turns.length + 1, MAX_TURNS);
+  const lowTime = remaining <= 60000;
+
+  return (
+    <section className="card space-y-5 animate-fade-up" aria-labelledby="conv-title">
+      <header className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 id="conv-title" className="text-xl font-bold">
+              Fase 2 · Conversación real
+            </h3>
+            <p className="text-sm text-soft">Tema: {plan.topic}. Habla con naturalidad: te corregiré sobre la marcha.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="chip" data-testid="turn-chip">
+              Turno {closing ? MAX_TURNS : n} de {MAX_TURNS}
+            </span>
+            <span className={`chip ${lowTime ? '!bg-coral/15 !text-coral' : ''}`} data-testid="timer">
+              ⏱ {fmt(remaining)}
+            </span>
+          </div>
+        </div>
+        <div className="flex gap-1.5" aria-hidden="true">
+          {Array.from({ length: MAX_TURNS }, (_, k) => (
+            <span key={k} className={`h-2 flex-1 rounded-full transition-colors ${k < turns.length ? 'bg-mint' : k === turns.length ? 'bg-primary' : 'bg-line'}`} />
+          ))}
+        </div>
+      </header>
+
+      {closing ? (
+        <Closing line={closing} correction={lastCorrection} vocab={vocabNote} onContinue={() => onFinish({ turns })} />
+      ) : error ? (
+        <TutorErrorCard error={error} onRetry={() => retryRef.current?.()} />
+      ) : loading || !say ? (
+        <div className="space-y-4">
+          {lastAnswer && <p className="ml-auto max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-3 text-white animate-fade-up">{lastAnswer}</p>}
+          <ThinkingBubble label="El tutor está escuchando tu respuesta…" />
+        </div>
+      ) : (
+        <div key={attempt}>
+          <ConversationTurn
+            tutorEn={say.en}
+            tutorEs={say.clarify ? `${say.es} · La pregunta era: ${base.es}` : say.es}
+            top={
+              <>
+                <CorrectionChip correction={lastCorrection} />
+                <VocabNote items={vocabNote} />
+              </>
+            }
+            mid={
+              say.clarify ? (
+                <p className="rounded-2xl border border-line bg-bg px-4 py-3 text-sm">
+                  <span className="font-semibold">La pregunta: </span>
+                  {base.en}
+                </p>
+              ) : lowTime ? (
+                <p className="rounded-2xl border border-coral/30 bg-coral/10 px-4 py-2 text-sm font-medium text-coral">
+                  Queda menos de un minuto: la clase se cerrará tras tu próxima respuesta.
+                </p>
+              ) : null
+            }
+            onAnswer={answer}
+            onMicBlocked={onMicBlocked}
+            resumeKey={micEpoch}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
