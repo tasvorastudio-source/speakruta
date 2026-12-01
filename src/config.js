@@ -13,7 +13,8 @@ export const CONTACT_EMAIL = (import.meta.env.VITE_CONTACT_EMAIL || '').trim();
 // encadenar sesiones ilimitadas. En producción déjalo sin definir.
 export const UNLOCK_ALL = import.meta.env.VITE_UNLOCK_ALL === 'true';
 
-export const PRO_PRICE = '5,99 €/mes';
+export const PRO_PRICE = '7,99 €/mes';
+export const PRO_SESSIONS = 30; // bono flexible de 30 sesiones al mes
 
 export const KEYS = {
   contacts: 'speakruta:contacts',

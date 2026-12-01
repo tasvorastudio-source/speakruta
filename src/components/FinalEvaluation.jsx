@@ -87,7 +87,17 @@ export default function FinalEvaluation({ evaluation, sessionNumber, locked, nex
                     <br />
                     <ListenNative text={r.native} />
                   </td>
-                  <td className="p-3 text-soft">{r.why}</td>
+                  <td className="p-3 text-soft">
+                    {r.rule && <span className="mb-1 inline-block rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">{r.rule}</span>}
+                    <p>{r.why}</p>
+                    {r.examples?.length > 0 && (
+                      <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs" data-testid="row-examples">
+                        {r.examples.map((x) => (
+                          <li key={x}>{x}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -111,8 +121,17 @@ export default function FinalEvaluation({ evaluation, sessionNumber, locked, nex
                 <ListenNative text={r.native} />
               </p>
               <p>
-                <span className="block text-xs font-bold uppercase text-soft">Por qué</span>
+                <span className="block text-xs font-bold uppercase text-soft">Por qué{r.rule ? ` · ${r.rule}` : ''}</span>
                 <span className="text-soft">{r.why}</span>
+                {r.examples?.length > 0 && (
+                  <span className="mt-1 block text-xs text-soft">
+                    {r.examples.map((x) => (
+                      <span key={x} className="block">
+                        • {x}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </p>
             </li>
           ))}

@@ -4,18 +4,19 @@ import ConversationTurn from './ConversationTurn';
 import { ThinkingBubble } from './TutorBubble';
 import TutorErrorCard from './TutorErrorCard';
 import VocabNote from './VocabNote';
+import TurnIndicator from './TurnIndicator';
 
 const TOTAL = 4;
 
 // Bloque 1 · Diagnóstico por voz. Cada pregunta la genera la IA (abierta y adaptada a tu nivel real).
 // Una respuesta absurda ("j", ruido…) NO se acepta: el tutor pide que la repitas en voz alta.
-export default function DiagnosisChat({ onComplete, onMicBlocked, micEpoch }) {
+export default function DiagnosisChat({ onComplete, onMicBlocked, micEpoch, initialQuestion }) {
   const [history, setHistory] = useState([]); // respuestas ACEPTADAS [{q, a, help, vocab, signals}]
-  const [base, setBase] = useState(null); // la pregunta real en curso {en, es}
-  const [say, setSay] = useState(null); // lo que el tutor dice ahora (pregunta o aclaración) {en, es, clarify}
+  const [base, setBase] = useState(initialQuestion ? { en: initialQuestion.en, es: initialQuestion.es } : null); // la pregunta real en curso {en, es}
+  const [say, setSay] = useState(initialQuestion ? { en: initialQuestion.en, es: initialQuestion.es, clarify: false } : null); // lo que dice el tutor ahora
   const [vocabNote, setVocabNote] = useState([]);
   const [lastAnswer, setLastAnswer] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialQuestion);
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const startedRef = useRef(false);
@@ -57,7 +58,7 @@ export default function DiagnosisChat({ onComplete, onMicBlocked, micEpoch }) {
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
-    request([], null);
+    if (!initialQuestion) request([], null); // si la primera pregunta ya llegó durante el arranque, no se pide otra
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -93,10 +94,11 @@ export default function DiagnosisChat({ onComplete, onMicBlocked, micEpoch }) {
         <TutorErrorCard error={error} onRetry={() => retryRef.current?.()} />
       ) : loading || !say ? (
         <div className="space-y-4">
+          <TurnIndicator state="thinking" />
           {lastAnswer && history.length > 0 && (
             <p className="ml-auto max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-3 text-white animate-fade-up">{lastAnswer}</p>
           )}
-          <ThinkingBubble label={history.length || lastAnswer ? 'El tutor está escuchando tu respuesta…' : 'El tutor se está preparando…'} />
+          <ThinkingBubble label={history.length || lastAnswer ? 'Pensando respuesta…' : 'El tutor se está preparando…'} />
         </div>
       ) : (
         <div key={attempt}>

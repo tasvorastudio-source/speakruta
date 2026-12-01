@@ -20,6 +20,7 @@ export default function useVoiceTurn({ text, onSubmit }) {
   const [level, setLevel] = useState(0);
   const [heard, setHeard] = useState('');
   const [error, setError] = useState('');
+  const [held, setHeld] = useState(false); // en pausa mientras se escribe una duda
 
   const onSubmitRef = useRef(onSubmit);
   onSubmitRef.current = onSubmit;
@@ -29,6 +30,7 @@ export default function useVoiceTurn({ text, onSubmit }) {
   const emptyRef = useRef(0);
   const pendingAudioRef = useRef(null); // audio ya grabado que falló al enviarse
   const lastLevelAt = useRef(0);
+  const interruptedRef = useRef(false); // un 🔊 cortó la grabación: hay que reanudarla al acabar
 
   function abortRec() {
     const r = recRef.current;
@@ -153,14 +155,29 @@ export default function useVoiceTurn({ text, onSubmit }) {
     abortRec();
     emptyRef.current = 0;
     pendingAudioRef.current = null;
+    setHeld(false);
     await listen(my);
   }
 
   useEffect(() => {
     aliveRef.current = true;
     speakTutor();
+    const off = engine.onRecordingInterrupt((kind) => {
+      if (!aliveRef.current) return;
+      if (kind === 'interrupted') {
+        interruptedRef.current = true;
+        genRef.current += 1; // la grabación abortada no debe seguir su camino
+        recRef.current = null;
+        setLevel(0);
+        setPhase('idle');
+      } else if (kind === 'resume' && interruptedRef.current) {
+        interruptedRef.current = false;
+        startListening();
+      }
+    });
     return () => {
       aliveRef.current = false;
+      off();
       stopAll();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -171,7 +188,21 @@ export default function useVoiceTurn({ text, onSubmit }) {
     level,
     heard,
     error,
+    held,
     startListening,
+    /** El alumno va a escribir una duda: se para el micro hasta que se resuelva */
+    holdForDoubt: () => {
+      genRef.current += 1;
+      abortRec();
+      engine.stopSpeech();
+      cancelBrowserSpeech();
+      interruptedRef.current = false;
+      setError('');
+      setHeard('');
+      setLevel(0);
+      setPhase('idle');
+      setHeld(true);
+    },
     /** Botón "Ya terminé": corta ahora y envía lo grabado */
     finishNow: () => recRef.current?.finishNow(),
     /** Enlace "Me interrumpieron": descarta lo grabado y vuelve a escuchar desde cero */

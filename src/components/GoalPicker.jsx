@@ -32,13 +32,13 @@ export default function GoalPicker({ value, custom, onChange, onCustomChange }) 
         })}
       </div>
       <label className="block">
-        <span className="mb-1 block text-xs text-soft">¿Tienes una meta concreta? (opcional)</span>
+        <span className="mb-1 block text-xs text-soft">¿Tienes una meta concreta? (ej. Oral del B1/B2, inglés para hostelería, viajar a Londres...)</span>
         <input
           type="text"
           value={custom}
-          maxLength={80}
+          maxLength={120}
           onChange={(e) => onCustomChange(e.target.value)}
-          placeholder="ej. Examen Cambridge, hostelería…"
+          placeholder="Tu meta (opcional): la clase se adaptará a ella"
           className="field !py-2 text-sm"
           data-testid="goal-custom"
         />

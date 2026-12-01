@@ -51,7 +51,7 @@ export default function PrivacyModal({ onClose }) {
             <p>
               Tu <strong className="text-ink">email</strong> (para desbloquear tu diagnóstico) y, si te apuntas al Acceso Anticipado del Plan Pro, tu{' '}
               <strong className="text-ink">email o WhatsApp</strong>. Tu <strong className="text-ink">objetivo</strong> (y la meta concreta que escribas), tu{' '}
-              <strong className="text-ink">voz</strong> mientras hablas con el tutor y el <strong className="text-ink">texto</strong> de lo que dices.
+              <strong className="text-ink">voz</strong> mientras hablas con el tutor y el <strong className="text-ink">texto</strong> de lo que dices, más las dudas que escribas dentro de «No entiendo / Ver en español».
             </p>
           </Item>
           <Item title="Tu voz (audio)">

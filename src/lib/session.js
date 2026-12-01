@@ -1,9 +1,9 @@
 // Estado de sesión del cliente: id de dispositivo, tokens firmados, firmas de voz y objetivo del alumno.
 
 export const GOALS = [
-  { id: 'work', emoji: '💼', title: 'Trabajo y Entrevistas', desc: 'CV, reuniones y empleo' },
+  { id: 'work', emoji: '💼', title: 'Trabajo y Entrevistas', desc: 'Defender tu CV, reuniones y empleo' },
   { id: 'travel', emoji: '✈️', title: 'Viajar y Vivir Fuera', desc: 'Aeropuertos, piso, trámites y día a día' },
-  { id: 'fluency', emoji: '🗣️', title: 'Conversación y Fluidez Real', desc: 'Soltarte sin traducir mentalmente' },
+  { id: 'fluency', emoji: '🗣️', title: 'Conversación y Fluidez Real', desc: 'Dejar de traducir mentalmente y soltarte al hablar' },
 ];
 
 const DEVICE_KEY = 'speakruta:device';
@@ -47,12 +47,12 @@ export const sigFor = (text) => sigs.get(text) || null;
 let goal = { id: null, custom: '' };
 try {
   const saved = JSON.parse(localStorage.getItem(GOAL_KEY) || 'null');
-  if (saved && GOALS.some((g) => g.id === saved.id)) goal = { id: saved.id, custom: String(saved.custom || '').slice(0, 80) };
+  if (saved && GOALS.some((g) => g.id === saved.id)) goal = { id: saved.id, custom: String(saved.custom || '').slice(0, 120) };
 } catch {
   /* nada */
 }
 export function setGoal(next) {
-  goal = { id: next.id, custom: String(next.custom || '').slice(0, 80) };
+  goal = { id: next.id, custom: String(next.custom || '').slice(0, 120) };
   try {
     localStorage.setItem(GOAL_KEY, JSON.stringify(goal));
   } catch {
@@ -80,3 +80,14 @@ export function saveAudioConsent() {
     /* nada */
   }
 }
+
+// ── dudas escritas (solo desde «No entiendo / Ver en español»): tope por clase para no abusar ──
+export const MAX_DOUBTS = 6;
+let doubts = 0;
+export const resetDoubts = () => {
+  doubts = 0;
+};
+export const doubtsLeft = () => Math.max(0, MAX_DOUBTS - doubts);
+export const useDoubt = () => {
+  doubts += 1;
+};

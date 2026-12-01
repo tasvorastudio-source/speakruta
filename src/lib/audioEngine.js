@@ -4,6 +4,7 @@
 //  - Detección de silencio real con AnalyserNode: corta a los 1,8 s de pausa, o a los 25 s como tope
 //  - Voz neuronal (OpenAI tts-1 vía /api/speak) con caché y tope de caracteres por clase
 import { createVad } from './vad';
+import { queryMicState } from './audio';
 import { getToken, sigFor } from './session';
 
 const MIME_CANDIDATES = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
@@ -34,11 +35,21 @@ let source = null;
 let audioEl = null;
 let mime = '';
 
-async function openStream() {
-  if (stream && stream.getAudioTracks().some((t) => t.readyState === 'live')) return;
-  stream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Rechaza con TimeoutError si `promise` no responde a tiempo (Safari/Chrome pueden quedarse esperando hardware). */
+export function withTimeout(promise, ms) {
+  let timer;
+  const t = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), ms);
   });
+  return Promise.race([promise, t]).finally(() => clearTimeout(timer));
+}
+
+const MIC_CONSTRAINTS = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } };
+
+function attach(newStream) {
+  stream = newStream;
   try {
     source?.disconnect();
   } catch {
@@ -51,11 +62,42 @@ async function openStream() {
   mime = pickMime();
 }
 
+const streamIsLive = () => Boolean(stream && stream.getAudioTracks().some((t) => t.readyState === 'live'));
+
 /**
- * Debe llamarse desde un toque del usuario ("Empezar a hablar"): desbloquea el audio, reanuda el
- * AudioContext y abre el micro una vez. Devuelve 'ok' | 'denied' | 'none' | 'unsupported'.
+ * Pide el micro SIN quedarse colgado:
+ *  - si el permiso ya está concedido, el hardware debe responder en 3 s (si no, TimeoutError);
+ *  - si falta el permiso, el navegador espera a la persona: a los 3 s se avisa (onSlow) y se da hasta 25 s.
+ * Si el micro llega tarde, ya abandonado, se libera para que no quede encendido.
  */
-export async function initAudio() {
+async function acquireStream({ onSlow } = {}) {
+  const gum = navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS); // se lanza ya, dentro del toque
+  let abandoned = false;
+  gum.then((s) => abandoned && s.getTracks().forEach((t) => t.stop())).catch(() => {});
+  const state = await Promise.race([queryMicState(), sleep(250).then(() => null)]).catch(() => null);
+  const hardMs = state === 'granted' ? 3000 : 25000;
+  const slow = setTimeout(() => onSlow?.(state === 'granted' ? 'hardware' : 'permission'), 3000);
+  try {
+    return await withTimeout(gum, hardMs);
+  } catch (e) {
+    abandoned = true;
+    throw e;
+  } finally {
+    clearTimeout(slow);
+  }
+}
+
+async function openStream(opts) {
+  if (streamIsLive()) return;
+  attach(await acquireStream(opts));
+}
+
+/**
+ * Debe llamarse desde un toque del usuario ("Empezar a hablar"). Hace TODO en paralelo (desbloquear audio,
+ * reanudar el AudioContext y pedir el micro) con tiempos de seguridad, para no bloquear el arranque.
+ * Devuelve 'ok' | 'denied' | 'none' | 'timeout' | 'unsupported'.
+ */
+export async function initAudio({ onSlow } = {}) {
   if (!supportsRecording) return 'unsupported';
   try {
     if (!audioEl) {
@@ -63,13 +105,21 @@ export async function initAudio() {
       audioEl.setAttribute('playsinline', '');
       audioEl.preload = 'auto';
     }
-    try {
-      audioEl.src = SILENT_WAV;
-      await audioEl.play();
-      audioEl.pause();
-    } catch {
-      /* el desbloqueo puede fallar sin romper nada */
-    }
+    if (!ctx) ctx = new AC();
+
+    // 1) el micro, lo primero y sin esperar a nada (es lo único que necesita el gesto sí o sí)
+    const micP = streamIsLive() ? Promise.resolve() : openStream({ onSlow });
+
+    // 2) en paralelo: desbloquear la reproducción (iOS) y reanudar el AudioContext, con 1,5 s / 3 s máximo
+    const unlock = (async () => {
+      try {
+        audioEl.src = SILENT_WAV;
+        await audioEl.play();
+        audioEl.pause();
+      } catch {
+        /* el desbloqueo puede fallar sin romper nada */
+      }
+    })();
     try {
       if ('speechSynthesis' in window) {
         const u = new SpeechSynthesisUtterance(' ');
@@ -79,20 +129,21 @@ export async function initAudio() {
     } catch {
       /* nada */
     }
-    if (!ctx) ctx = new AC();
-    if (ctx.state !== 'running') await ctx.resume().catch(() => {});
-    await openStream();
+    const resume = ctx.state === 'running' ? Promise.resolve() : ctx.resume();
+    const [, , mic] = await Promise.allSettled([withTimeout(unlock, 1500), withTimeout(resume, 3000), micP]);
+    if (mic.status === 'rejected') throw mic.reason;
     return 'ok';
   } catch (e) {
     if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') return 'denied';
+    if (e?.name === 'TimeoutError') return 'timeout';
     return 'none'; // NotFound, NotReadable (otra app usa el micro), Overconstrained…
   }
 }
 
 async function ensureLive() {
   if (!ctx || !audioEl) throw Object.assign(new Error('engine-not-ready'), { name: 'NotReadyError' });
-  if (ctx.state !== 'running') await ctx.resume().catch(() => {});
-  await openStream(); // reabre solo si el micro se cortó (llamada, auriculares…)
+  if (ctx.state !== 'running') await withTimeout(ctx.resume(), 3000).catch(() => {});
+  await openStream(); // reabre solo si el micro se cortó (llamada, auriculares…), con tiempo máximo
 }
 
 // ───────────────────────── Grabación + silencio ─────────────────────────
@@ -142,6 +193,7 @@ export async function startRecording({ onLevel, silenceMs = 1800, noSpeechMs = 8
   function finish(reason, voicedMs) {
     if (done) return;
     done = true;
+    if (activeRec && activeRec.result === result) activeRec = null;
     clearInterval(tick);
     document.removeEventListener('visibilitychange', onVis);
     const finalize = () => {
@@ -160,6 +212,13 @@ export async function startRecording({ onLevel, silenceMs = 1800, noSpeechMs = 8
     }
   }
 
+  const handle = {
+    result,
+    finishNow: () => finish('manual', vad.state.voicedMs),
+    abort: () => finish('aborted', 0),
+  };
+  activeRec = handle;
+
   tick = setInterval(() => {
     const level = rmsOf(buf);
     onLevel?.(level);
@@ -169,8 +228,27 @@ export async function startRecording({ onLevel, silenceMs = 1800, noSpeechMs = 8
   document.addEventListener('visibilitychange', onVis);
   rec.start();
 
-  return { result, finishNow: () => finish('manual', vad.state.voicedMs), abort: () => finish('aborted', 0) };
+  return handle;
 }
+
+// ── Coordinación voz ↔ micro: si suena un 🔊 mientras se graba, se pausa la grabación (si no, el micro
+//    grabaría la voz del propio tutor como si fuera tu respuesta) y se reanuda al terminar. ──
+let activeRec = null;
+const interruptListeners = new Set();
+export const onRecordingInterrupt = (cb) => {
+  interruptListeners.add(cb);
+  return () => interruptListeners.delete(cb);
+};
+/** Devuelve true si había una grabación en curso y la ha descartado. */
+export function interruptRecording() {
+  if (!activeRec) return false;
+  const r = activeRec;
+  activeRec = null;
+  r.abort();
+  interruptListeners.forEach((cb) => cb('interrupted'));
+  return true;
+}
+export const resumeAfterInterrupt = () => interruptListeners.forEach((cb) => cb('resume'));
 
 // ───────────────────────── Voz neuronal ─────────────────────────
 const blobCache = new Map(); // texto → Blob (repetir una frase no vuelve a costar)
@@ -222,14 +300,42 @@ export async function playSpeech(text) {
   try {
     audioEl.src = url;
     return await new Promise((resolve, reject) => {
-      finishPlay = () => resolve('cancelled');
-      audioEl.onended = () => resolve('ended');
-      audioEl.onerror = () => reject(new Error('audio-error'));
-      audioEl.play().catch(reject);
+      // Si el navegador nunca dispara "ended" (típico de iOS con el audio bloqueado) no se queda colgado
+      const watchdog = setTimeout(() => resolve('ended'), 25000);
+      finishPlay = () => {
+        clearTimeout(watchdog);
+        resolve('cancelled');
+      };
+      audioEl.onended = () => {
+        clearTimeout(watchdog);
+        resolve('ended');
+      };
+      audioEl.onerror = () => {
+        clearTimeout(watchdog);
+        reject(new Error('audio-error'));
+      };
+      audioEl.play().catch((e) => {
+        clearTimeout(watchdog);
+        reject(e);
+      });
     });
   } finally {
     URL.revokeObjectURL(url);
     finishPlay = null;
+  }
+}
+
+/** Descarga y guarda el audio de una frase firmada sin reproducirla (ahorra espera al empezar a hablar). */
+export async function prefetchSpeech(text) {
+  try {
+    const sig = sigFor(text);
+    const token = getToken();
+    if (!sig || !token || blobCache.has(text) || ttsChars + text.length > CLASS_TTS_CAP) return;
+    const blob = await fetchSpeech(text, sig, token);
+    ttsChars += text.length;
+    blobCache.set(text, blob);
+  } catch {
+    /* si falla, se descargará al reproducir (o se usará la voz del navegador) */
   }
 }
 

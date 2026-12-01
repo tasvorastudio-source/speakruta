@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { submitContact, isValidEmail, isValidPhone } from '../lib/contacts';
-import { PRO_PRICE } from '../config';
+import { PRO_PRICE, PRO_SESSIONS } from '../config';
 import { Check, Close } from './Icons';
 
 const PERKS = [
-  'Sesiones ilimitadas: cada una se adapta a los fallos de la anterior',
+  `Bono flexible de ${PRO_SESSIONS} sesiones al mes: úsalas cuando quieras`,
+  'Cada sesión se adapta a los fallos reales de la anterior',
   'Guías PDF y PDF de fallos en cada sesión',
   'Práctica por voz manos libres con tu ruta personal',
 ];

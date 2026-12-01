@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { playSpeech, stopSpeech } from '../lib/audioEngine';
+import { interruptRecording, playSpeech, resumeAfterInterrupt, stopSpeech } from '../lib/audioEngine';
 import { getToken, sigFor } from '../lib/session';
 
 // Voces más naturales primero (el orden importa). "Natural" cubre las voces neuronales de Edge/Windows.
@@ -87,12 +87,18 @@ export default function useSpeechSynthesis() {
   const speak = useCallback((text, lang = 'en-US', rate = TUTOR_RATE) => {
     if (!text) return;
     setSpeaking(true);
-    const fallback = () => browserSpeak(text, lang, rate).finally(() => setSpeaking(false));
+    // Si el micro estaba escuchando, se pausa mientras suena y se reanuda al acabar
+    const wasListening = interruptRecording();
+    const done = () => {
+      setSpeaking(false);
+      if (wasListening) resumeAfterInterrupt();
+    };
+    const fallback = () => browserSpeak(text, lang, rate).finally(done);
     if (lang.toLowerCase().startsWith('en') && sigFor(text) && getToken()) {
       stopSpeech();
       cancelBrowserSpeech();
       playSpeech(text)
-        .then(() => setSpeaking(false))
+        .then(done)
         .catch(fallback); // sin red / sin saldo / tope: voz del navegador
       return;
     }

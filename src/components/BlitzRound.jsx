@@ -4,19 +4,30 @@ import { Bolt, Check, Close, Speaker } from './Icons';
 
 const SECONDS = 5;
 
-/** Frases de la ronda: los 2-3 fallos REALES de la conversación (idea en español → solución nativa). */
+/** Frases de la ronda: los 2-3 fallos REALES de la conversación (idea en español → solución nativa), variando el tipo. */
 export function buildBlitzItems(turns) {
-  const items = [];
+  const all = [];
   const seen = new Set();
   for (const t of turns) {
-    const c = t.correction;
-    if (!c || !c.es || !c.native) continue;
-    const k = c.native.toLowerCase();
-    if (seen.has(k)) continue;
-    seen.add(k);
-    items.push({ es: c.es, native: c.native, said: c.said });
+    const list = t.faults?.length ? t.faults : t.correction ? [t.correction] : [];
+    for (const c of list) {
+      if (!c?.es || !c?.native) continue;
+      const k = c.native.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      all.push({ es: c.es, native: c.native, said: c.said, type: c.type });
+    }
   }
-  return items.slice(0, 3);
+  const items = [];
+  const types = new Set();
+  for (const it of all) {
+    if (items.length < 3 && !types.has(it.type)) {
+      items.push(it);
+      types.add(it.type);
+    }
+  }
+  for (const it of all) if (items.length < 3 && !items.includes(it)) items.push(it);
+  return items;
 }
 
 // Fase 3 · ⚡ Ronda Relámpago de Reflejos (30 s, coste 0 €): cuenta atrás de 5 s por frase y autoevaluación.

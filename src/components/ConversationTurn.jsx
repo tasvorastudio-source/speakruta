@@ -4,13 +4,14 @@ import { checkMicPermission } from '../lib/audio';
 import TutorBubble from './TutorBubble';
 import LifeSaverButton from './LifeSaverButton';
 import MicHelp from './MicHelp';
+import TurnIndicator from './TurnIndicator';
 import { Mic, Speaker } from './Icons';
 
 const STATUS = {
   speaking: { label: 'El tutor está hablando…', sub: 'Cuando termine, tu micro se activará solo.' },
   listening: { label: 'Te escucho…', sub: 'Habla con calma: tras 1,8 s de pausa envío tu respuesta solo.' },
-  transcribing: { label: 'Entendiendo lo que has dicho…', sub: '' },
-  sending: { label: 'Enviando tu respuesta…', sub: '' },
+  transcribing: { label: 'Pensando respuesta…', sub: 'Estoy entendiendo lo que has dicho.' },
+  sending: { label: 'Pensando respuesta…', sub: '' },
   idle: { label: 'Toca el micro para hablar', sub: '' },
 };
 
@@ -19,7 +20,7 @@ const STATUS = {
  * se envía tras una pausa de 1,8 s. Sin cuadro de texto. Solo hay dos rescates discretos:
  * "Ya terminé" (por si hay ruido) y "Me interrumpieron (reiniciar turno)".
  */
-export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, onAnswer, onMicBlocked, resumeKey }) {
+export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, onAnswer, onMicBlocked, resumeKey, onVocab }) {
   const [help, setHelp] = useState(false);
   const [needsTap, setNeedsTap] = useState(false);
   const helpRef = useRef(false);
@@ -63,6 +64,7 @@ export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, o
   };
   const showHelp = v.error && !blockedError;
   const busy = v.phase === 'transcribing' || v.phase === 'sending';
+  const indicator = v.phase === 'speaking' ? 'speaking' : v.phase === 'listening' ? 'listening' : busy ? 'thinking' : null;
 
   return (
     <div className="space-y-5">
@@ -72,16 +74,21 @@ export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, o
 
       <LifeSaverButton
         es={tutorEs}
+        tutorLine={tutorEn}
         open={help}
         onOpen={() => {
           setHelp(true);
           v.onHelp();
         }}
+        onDoubtStart={v.holdForDoubt}
+        onDoubtDone={v.startListening}
+        onVocab={onVocab}
       />
 
       {showHelp && <MicHelp reason={v.error} onRetry={v.retry} />}
 
       <div className="space-y-3" aria-live="polite">
+        <TurnIndicator state={indicator} />
         <div className="flex items-center gap-4 rounded-2xl border border-line bg-bg p-4">
           <div className="relative shrink-0">
             {v.phase === 'listening' && <span className="absolute inset-0 rounded-full bg-coral animate-pulse-ring" />}
@@ -99,9 +106,15 @@ export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, o
             </button>
           </div>
           <div className="min-w-0 flex-1 text-sm">
-            <p className="font-bold">{needsTap && v.phase === 'idle' ? 'Micro listo: toca y habla' : status.label}</p>
+            <p className="font-bold">
+              {v.held && v.phase === 'idle' ? 'Micro en pausa mientras escribes tu duda' : needsTap && v.phase === 'idle' ? 'Micro listo: toca y habla' : status.label}
+            </p>
             <p className="text-soft">
-              {needsTap && v.phase === 'idle' ? 'Tu navegador necesita un toque tuyo para activar el micro.' : status.sub}
+              {v.held && v.phase === 'idle'
+                ? 'Cuando recibas la respuesta, el micro vuelve solo (o pulsa «Seguir hablando»).'
+                : needsTap && v.phase === 'idle'
+                  ? 'Tu navegador necesita un toque tuyo para activar el micro.'
+                  : status.sub}
             </p>
             {v.phase === 'listening' && (
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">

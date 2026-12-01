@@ -12,8 +12,8 @@ export function limitsFromEnv(env) {
   return {
     freeDiagPerDevice: num(env.FREE_DIAGNOSES_PER_DAY, 1),
     freeDiagPerIp: num(env.FREE_DIAGNOSES_PER_IP_DAY, 4),
-    classesPerDay: num(env.CLASSES_PER_DAY, 2),
-    classesPerMonth: num(env.CLASSES_PER_MONTH, 60),
+    classesPerDay: num(env.CLASSES_PER_DAY, 5), // bono flexible: lo que manda es el tope mensual
+    classesPerMonth: num(env.CLASSES_PER_MONTH, 30), // bono flexible de 30 sesiones al mes
   };
 }
 

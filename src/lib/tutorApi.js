@@ -65,12 +65,14 @@ export function friendlyError(code) {
     case 'limit_diagnosis':
       return 'Ya has hecho tu diagnóstico gratuito de hoy. Vuelve mañana para repetirlo.';
     case 'limit_classes_day':
-      return 'Has llegado al máximo de 2 sesiones al día. Vuelve mañana: así aprendes mejor.';
+      return 'Has llegado al máximo de sesiones de hoy. Vuelve mañana: así aprendes mejor.';
     case 'limit_classes_month':
-      return 'Has llegado al máximo de sesiones de este mes.';
+      return 'Has usado tus 30 sesiones de este mes. Se renuevan el mes que viene.';
     case 'session_required':
     case 'session_wrong_kind':
       return 'Tu sesión ha caducado. Recarga la página para empezar de nuevo.';
+    case 'bad_question':
+      return 'Escribe tu duda con alguna palabra más.';
     case 'transcribe_failed':
       return 'No he podido procesar tu audio.';
     default:

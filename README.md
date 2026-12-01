@@ -8,10 +8,10 @@ con oído real (Groq Whisper), cerebro (OpenAI / Gemini / Anthropic) y voz neuro
 1. **Objetivo (1 toque):** 💼 Trabajo y Entrevistas · ✈️ Viajar y Vivir Fuera · 🗣️ Conversación y Fluidez Real, más una meta concreta opcional. Se envía en cada llamada a `/api/tutor`. Aviso de consentimiento de audio antes de empezar.
 2. **Diagnóstico por voz:** 4 preguntas abiertas y adaptativas. Una respuesta absurda («j», ruido) se rechaza y se pide repetir. Las palabras en español se detectan y se enseñan en inglés nativo.
 3. **Cada sesión** (ruta infinita, `Sesión #N · Tu Ruta Personal`):
-   - **Fase 1 · Calentamiento (2 min):** 4 estructuras clave personalizadas con tus fallos reales y tu objetivo (🔊 + Guía PDF).
-   - **Fase 2 · Conversación (máx. 7 min / 8 turnos):** charla natural; el tutor reacciona, sigue el hilo y corrige al instante.
-   - **Fase 3 · ⚡ Ronda Relámpago (30 s):** 5 s por frase con tus 2-3 fallos reales y autoevaluación. Sin llamadas a la API para evaluarla.
-   - **Evaluación + PDF de fallos + Sesión #N+1 bloqueada** (título real, generada con tus fallos) tras el Plan Pro (5,99 €/mes, lista de acceso anticipado).
+   - **Fase 1 · Calentamiento activo (60 s):** fórmula de respuesta + 3 conectores nativos (🔊 y ejemplo en contexto) + frase de activación, adaptados a tu objetivo, tu meta concreta y tus fallos reales. Guía PDF completa.
+   - **Fase 2 · Conversación (máx. 7 min / 8 turnos):** charla natural sin muletillas repetidas; el tutor corrige al vuelo, le quita hierro y sigue el hilo. **Se registran TODOS los fallos** aunque no se digan en voz alta. Indicador `Escuchando… → Pensando respuesta… → Hablando…`. Solo dentro de «No entiendo / Ver en español» hay un cuadro para escribir una duda.
+   - **Fase 3 · ⚡ Ronda Relámpago (30 s):** 5 s por frase con tus fallos reales y autoevaluación. Sin llamadas a la API para evaluarla.
+   - **Evaluación + Informe PDF** (todos los fallos: dijiste → nativo → por qué/regla → 2 ejemplos ampliados) + **Sesión #N+1 bloqueada** (título real) tras el Plan Pro: **7,99 €/mes con bono flexible de 30 sesiones al mes** (lista de acceso anticipado).
 
 ## Voz
 
@@ -39,9 +39,10 @@ con oído real (Groq Whisper), cerebro (OpenAI / Gemini / Anthropic) y voz neuro
 | Clase | 8 turnos / 7 minutos |
 | Voz neuronal por clase | ~3.200 caracteres (cliente) y solo textos firmados; las repeticiones salen de caché |
 | Diagnóstico gratuito | 1 al día por dispositivo (y 4 por IP) |
-| Sesiones | 2 al día y 60 al mes (`CLASSES_PER_DAY`, `CLASSES_PER_MONTH`; `FREE_DIAGNOSES_PER_DAY`, `FREE_DIAGNOSES_PER_IP_DAY`) |
+| Sesiones (bono flexible) | 30 al mes (`CLASSES_PER_MONTH`) y tope de seguridad de 5 al día (`CLASSES_PER_DAY`); `FREE_DIAGNOSES_PER_DAY`, `FREE_DIAGNOSES_PER_IP_DAY` |
+| Dudas escritas | 6 por clase (cliente) |
 
-Coste estimado de una clase al máximo: ≈ $0,045 (voz ≈ 80 %). 60 clases/mes ≈ $2,7; uso típico ≈ $2,0.
+Coste estimado de una clase al máximo: ≈ $0,05 (voz ≈ 75 %). **30 clases/mes ≈ $1,5 (≈ 1,4 €)**; con el Plan Pro a 7,99 € (≈ 6,6 € sin IVA, ≈ 6,2 € tras comisión de pasarela) el margen al máximo uso ronda el **78 %**, y mucho más con uso normal.
 
 ### ⚠️ Los topes DIARIOS y MENSUALES necesitan un KV
 

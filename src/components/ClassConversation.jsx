@@ -4,6 +4,7 @@ import useSpeechSynthesis from '../hooks/useSpeechSynthesis';
 import ConversationTurn from './ConversationTurn';
 import CorrectionChip from './CorrectionChip';
 import VocabNote from './VocabNote';
+import TurnIndicator from './TurnIndicator';
 import TutorBubble, { ThinkingBubble } from './TutorBubble';
 import TutorErrorCard from './TutorErrorCard';
 import { Arrow } from './Icons';
@@ -34,9 +35,10 @@ function Closing({ line, correction, vocab, onContinue }) {
   );
 }
 
-// Fase 2 · Conversación real: máx. 8 turnos / 7 minutos. El tutor reacciona, sigue el hilo y corrige al instante.
+// Fase 2 · Conversación real: máx. 8 turnos / 7 minutos. El tutor reacciona distinto cada vez, sigue el hilo
+// y corrige al vuelo. TODOS los fallos de cada respuesta se guardan para la evaluación y el PDF.
 export default function ClassConversation({ plan, profile, onFinish, onMicBlocked, micEpoch }) {
-  const [turns, setTurns] = useState([]); // turnos aceptados [{tutor, learner, correction, vocab, signals}]
+  const [turns, setTurns] = useState([]); // turnos aceptados [{tutor, learner, faults, correction, vocab, signals}]
   const [base, setBase] = useState(plan.opener); // la línea del tutor que se está contestando
   const [say, setSay] = useState({ ...plan.opener, clarify: false });
   const [lastCorrection, setLastCorrection] = useState(null);
@@ -49,11 +51,14 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
   const [remaining, setRemaining] = useState(MAX_MS);
   const startRef = useRef(Date.now());
   const retryRef = useRef(null);
+  const extraVocab = useRef([]); // palabras que preguntó en sus dudas escritas
 
   useEffect(() => {
     const id = setInterval(() => setRemaining(Math.max(0, MAX_MS - (Date.now() - startRef.current))), 1000);
     return () => clearInterval(id);
   }, []);
+
+  const phrases = [plan.warmup.formula.frame, ...plan.warmup.connectors.map((c) => c.en)].slice(0, 4);
 
   const request = async (params, history) => {
     retryRef.current = () => request(params, history);
@@ -62,8 +67,8 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
     setSay(null);
     try {
       const r = await callTutor('chat_turn', {
-        plan: { title: plan.title, topic: plan.topic, phrases: plan.structures.map((s) => s.example) },
-        history: history.slice(-6).map((t) => ({ tutor: t.tutor, learner: t.learner, correction: t.correction })),
+        plan: { title: plan.title, topic: plan.topic, phrases },
+        history: history.slice(-6).map((t) => ({ tutor: t.tutor, learner: t.learner, faults: t.faults })),
         faults: profile.faults.slice(0, 6),
         ...params,
       });
@@ -74,7 +79,14 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
         setLoading(false);
         return;
       }
-      const accepted = { tutor: params.pending.tutor, learner: params.pending.a, correction: r.correction, vocab: r.vocab, signals: params.pending.signals };
+      const accepted = {
+        tutor: params.pending.tutor,
+        learner: params.pending.a,
+        faults: r.faults || [],
+        correction: r.correction,
+        vocab: r.vocab,
+        signals: params.pending.signals,
+      };
       setTurns([...history, accepted]);
       setLastCorrection(r.correction);
       setVocabNote(r.vocab);
@@ -129,13 +141,14 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
       </header>
 
       {closing ? (
-        <Closing line={closing} correction={lastCorrection} vocab={vocabNote} onContinue={() => onFinish({ turns })} />
+        <Closing line={closing} correction={lastCorrection} vocab={vocabNote} onContinue={() => onFinish({ turns, vocab: extraVocab.current })} />
       ) : error ? (
         <TutorErrorCard error={error} onRetry={() => retryRef.current?.()} />
       ) : loading || !say ? (
         <div className="space-y-4">
+          <TurnIndicator state="thinking" />
           {lastAnswer && <p className="ml-auto max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-3 text-white animate-fade-up">{lastAnswer}</p>}
-          <ThinkingBubble label="El tutor está escuchando tu respuesta…" />
+          <ThinkingBubble label="Pensando respuesta…" />
         </div>
       ) : (
         <div key={attempt}>
@@ -163,6 +176,9 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
             onAnswer={answer}
             onMicBlocked={onMicBlocked}
             resumeKey={micEpoch}
+            onVocab={(items) => {
+              extraVocab.current = [...extraVocab.current, ...items];
+            }}
           />
         </div>
       )}

@@ -135,6 +135,59 @@ async function createBuilder(label) {
     y += 4;
   };
 
+  // Tarjeta con barra de color: filas {label, text, color, bold} + lista opcional de ejemplos
+  const card = ({ title, color = BRAND, rows, bullets = [], bulletsTitle = '' }) => {
+    const size = 9.5;
+    const lh = size * MM * 1.4;
+    const innerW = CW - 9;
+    const measure = (str, bold) => {
+      doc.setFont('helvetica', bold ? 'bold' : 'normal');
+      doc.setFontSize(size);
+      return doc.splitTextToSize(clean(str), innerW);
+    };
+    const parts = rows.filter((r) => r.text).map((r) => ({ ...r, lines: measure(`${r.label}: ${r.text}`, r.bold) }));
+    const bl = bullets.map((b) => measure(`- ${b}`, false));
+    let h = 4 + lh + 1.5; // título
+    parts.forEach((r) => (h += r.lines.length * lh + 0.8));
+    if (bl.length) h += lh + bl.reduce((a, l) => a + l.length * lh, 0) + 1;
+    h += 3;
+    need(h + 3);
+    doc.setFillColor(250, 249, 255);
+    doc.setDrawColor(...LINE);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(M, y, CW, h, 2, 2, 'FD');
+    doc.setFillColor(...color);
+    doc.rect(M, y + 0.3, 1.8, h - 0.6, 'F');
+    let yy = y + 4;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(...color);
+    doc.text(clean(title), M + 5, yy + 1.5);
+    yy += lh + 1.5;
+    parts.forEach((r) => {
+      doc.setFont('helvetica', r.bold ? 'bold' : 'normal');
+      doc.setFontSize(size);
+      doc.setTextColor(...(r.color || INK));
+      r.lines.forEach((l, i) => doc.text(l, M + 5, yy + 1.2 + i * lh));
+      yy += r.lines.length * lh + 0.8;
+    });
+    if (bl.length) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(...SOFT);
+      doc.text(clean(bulletsTitle), M + 5, yy + 1.2);
+      yy += lh;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(size);
+      doc.setTextColor(...INK);
+      bl.forEach((lines) => {
+        lines.forEach((l, i) => doc.text(l, M + 5, yy + 1.2 + i * lh));
+        yy += lines.length * lh;
+      });
+    }
+    y += h + 3;
+  };
+
   const ruledLines = (n) => {
     for (let i = 0; i < n; i++) {
       need(9);
@@ -165,42 +218,85 @@ async function createBuilder(label) {
   };
 
   header();
-  return { doc, text, h1, h2, box, table, ruledLines, checkboxes, finish, get y() { return y; }, set y(v) { y = v; }, need, M };
+  return { doc, text, h1, h2, box, card, table, ruledLines, checkboxes, finish, get y() { return y; }, set y(v) { y = v; }, need, M };
 }
 
-/** PDF 1: Guía rápida personal (solo con los fallos reales del usuario). */
-export async function downloadStudyGuide(plan, sessionNumber) {
+const TYPE_LABEL = {
+  tense: 'Tiempo verbal',
+  connector: 'Conector',
+  spanish_word: 'Palabra en español',
+  grammar: 'Gramática',
+  vocabulary: 'Vocabulario',
+  fluency: 'Fluidez',
+  comprehension: 'Comprensión',
+};
+const TYPE_COLOR = { tense: BERRY, connector: BRAND, spanish_word: [43, 168, 255], grammar: BERRY, vocabulary: MINT, fluency: SUN, comprehension: SUN };
+
+/** PDF 1: Guía del calentamiento activo: fórmula, conectores, frase de activación, vocabulario del tema y fallos a vigilar. */
+export async function downloadStudyGuide(plan, sessionNumber, profile = {}) {
   const b = await createBuilder(`Sesión #${sessionNumber} · Guía de estudio`);
+  const w = plan.warmup;
   b.h1(plan.title);
   if (goalLabel()) b.text(`Objetivo: ${goalLabel()}`, { size: 9.5, bold: true, color: BRAND, gap: 0.5 });
+  b.text(`Tema de la clase: ${plan.topic}`, { size: 10, bold: true, gap: 0.5 });
   b.text(plan.goal, { color: SOFT, gap: 1 });
-  b.text('Esta guía sale solo de tus fallos reales detectados, no de frases genéricas.', { size: 9.5, color: SOFT, gap: 3 });
+  b.text('Esta guía se ha construido con tus fallos reales y tu objetivo, no con frases genéricas.', { size: 9.5, color: SOFT, gap: 3 });
 
-  b.h2(`Las ${plan.structures.length} estructuras clave para tus fallos`);
+  b.h2('1. Tu fórmula de respuesta (para no quedarte en blanco)');
+  b.text(w.formula.name, { bold: true, color: BRAND, gap: 1 });
+  w.formula.steps_es.forEach((st, i) => b.text(`${i + 1}. ${st}`, { gap: 0.3 }));
+  b.box(`Estructura: ${w.formula.frame}\nEjemplo: ${w.formula.example}`);
+
+  b.h2('2. Tres conectores y expresiones nativas');
   b.table(
     [
-      { label: '#', w: 0.05 },
-      { label: 'Tu fallo', w: 0.27 },
-      { label: 'Inglés y ejemplo', w: 0.3 },
-      { label: 'Español', w: 0.18 },
-      { label: 'Pronunciación', w: 0.2 },
+      { label: 'Expresión', w: 0.22 },
+      { label: 'Significado', w: 0.2 },
+      { label: 'En contexto', w: 0.38 },
+      { label: 'Por qué a ti', w: 0.2 },
     ],
-    plan.structures.map((s, i) => [
-      String(i + 1),
-      { t: s.fault || '-', color: BERRY },
-      { t: `${s.en}\nEj.: ${s.example}`, bold: true },
-      s.es,
-      { t: s.pron, color: BRAND },
-    ]),
+    w.connectors.map((c) => [{ t: c.en, bold: true, color: BRAND }, c.es, c.example, { t: c.why || '-', color: BERRY }]),
   );
 
-  b.box('Cómo estudiarla (5 minutos): 1) Lee cada estructura en voz alta 3 veces. 2) Cambia los huecos ___ por tus datos reales. 3) Vuelve a la app y habla con el tutor.');
+  b.h2('3. Frase de activación (dila en voz alta antes de empezar)');
+  b.box(`${w.activation.en}\n${w.activation.es}`, { fill: [255, 249, 236], stroke: SUN });
 
-  b.h2('Mini-reto: hazlas tuyas');
-  plan.structures.forEach((s) => {
-    b.text(s.en, { bold: true, gap: 0 });
+  if (plan.topic_vocab?.length) {
+    b.h2(`4. Vocabulario clave para «${plan.topic}»`);
+    b.table(
+      [
+        { label: 'Inglés', w: 0.5 },
+        { label: 'Español', w: 0.5 },
+      ],
+      plan.topic_vocab.map((v) => [{ t: v.en, bold: true }, v.es]),
+    );
+  }
+
+  const faults = (profile.faults || []).filter((f) => f.said || f.correct);
+  if (faults.length) {
+    b.h2('5. Fallos reales que vamos a corregir');
+    b.table(
+      [
+        { label: 'Tipo', w: 0.2 },
+        { label: 'Lo que dijiste', w: 0.28 },
+        { label: 'Cómo lo dice un nativo', w: 0.3 },
+        { label: 'Regla', w: 0.22 },
+      ],
+      faults.slice(0, 10).map((f) => [{ t: TYPE_LABEL[f.type] || 'Gramática', bold: true }, { t: f.said || '(falta algo)', color: BERRY }, { t: f.correct || '-', bold: true }, f.note || '-']),
+    );
+  }
+
+  b.h2('Cómo usar esta guía (5 minutos)');
+  b.text('1) Lee en voz alta la fórmula y los 3 conectores. 2) Di tu frase de activación sin mirar. 3) Vuelve a la app y mantén la charla usando la fórmula: te corregiré sobre la marcha.', { gap: 3 });
+
+  b.h2('Mini-reto: hazlos tuyos');
+  b.text('Escribe una frase tuya con cada conector y dila en voz alta:', { gap: 0 });
+  w.connectors.forEach((c) => {
+    b.text(c.en, { bold: true, gap: 0 });
     b.ruledLines(1);
   });
+  b.text('Ahora responde con tu fórmula a: ' + plan.opener.en, { bold: true, gap: 0 });
+  b.ruledLines(3);
   b.finish(`SpeakRuta-Guia-Sesion-${sessionNumber}.pdf`);
 }
 
@@ -215,36 +311,53 @@ function gapFill(sentence) {
   return parts.join(' ');
 }
 
-/** PDF 2: fallos corregidos + práctica personalizada de la sesión. */
+/** PDF 2: informe final con TODOS los fallos: dijiste → nativo → por qué (regla) → 2 ejemplos ampliados. */
 export async function downloadMistakesPdf(plan, evaluation, analysis, sessionNumber) {
-  const b = await createBuilder(`Sesión #${sessionNumber} · Tus fallos corregidos`);
-  const fails = evaluation.rows.filter((r) => r.status !== 'ok');
+  const b = await createBuilder(`Sesión #${sessionNumber} · Informe de fallos`);
+  const faults = evaluation.faults || [];
 
-  b.h1('Tus fallos corregidos');
+  b.h1('Tu informe de fallos');
   if (goalLabel()) b.text(`Objetivo: ${goalLabel()}`, { size: 9.5, bold: true, color: BRAND, gap: 0.5 });
-  b.text(`${plan.title} · Resultado: ${evaluation.score}/${evaluation.total}. ${evaluation.message}`, { color: SOFT, gap: 3 });
+  b.text(`${plan.title} · Frases sin fallos: ${evaluation.score}/${evaluation.total}. ${evaluation.message}`, { color: SOFT, gap: 2 });
 
-  b.h2('Lo que dijiste -> Cómo lo dice un nativo -> Por qué');
-  b.table(
-    [
-      { label: 'Lo que dijiste', w: 0.3 },
-      { label: 'Cómo lo dice un nativo', w: 0.32 },
-      { label: 'Por qué', w: 0.38 },
-    ],
-    evaluation.rows.map((r) => [
-      { t: r.said || '(sin respuesta)', color: r.status === 'ok' ? MINT : BERRY, bold: true },
-      { t: r.native, bold: true },
-      r.why,
-    ]),
-  );
+  // Resumen por tipo de fallo
+  if (faults.length) {
+    const counts = {};
+    faults.forEach((f) => {
+      counts[f.type] = (counts[f.type] || 0) + 1;
+    });
+    b.h2(`Resumen: ${faults.length} ${faults.length === 1 ? 'fallo detectado' : 'fallos detectados'}`);
+    b.table(
+      [
+        { label: 'Tipo de fallo', w: 0.7 },
+        { label: 'Veces', w: 0.3 },
+      ],
+      Object.entries(counts).map(([t, n]) => [{ t: TYPE_LABEL[t] || 'Gramática', bold: true, color: TYPE_COLOR[t] || BRAND }, String(n)]),
+    );
+  } else {
+    b.box('No se detectó ningún fallo en esta conversación. ¡Muy bien! Tu próxima sesión subirá la exigencia.', { fill: [236, 252, 247], stroke: MINT });
+  }
 
-  const focus = evaluation.weak_points?.length
-    ? `Tus puntos débiles en esta sesión: ${evaluation.weak_points.join('; ')}.`
-    : analysis?.blinds?.[0]
-      ? `Tu foco personal: ${analysis.blinds[0].title}. ${analysis.blinds[0].tip}`
-      : '';
-  if (focus) b.box(focus, { fill: [255, 249, 236], stroke: SUN });
+  if (evaluation.weak_points?.length) b.box(`Tus puntos débiles de hoy: ${evaluation.weak_points.join('; ')}.`, { fill: [255, 249, 236], stroke: SUN });
   if (evaluation.next_focus) b.text(`Tu próxima sesión trabajará: ${evaluation.next_focus}`, { bold: true, gap: 2 });
+
+  // Un bloque por fallo, con regla y 2 ejemplos ampliados
+  if (faults.length) {
+    b.h2('Todos tus fallos, uno a uno');
+    faults.forEach((f, i) => {
+      b.card({
+        title: `${i + 1}. ${TYPE_LABEL[f.type] || 'Gramática'}${f.rule ? ` · ${f.rule}` : ''}`,
+        color: TYPE_COLOR[f.type] || BRAND,
+        rows: [
+          { label: 'Lo que dijiste', text: f.said || '(falta una palabra clave)', color: BERRY, bold: true },
+          { label: 'Cómo lo dice un nativo', text: f.native || f.correct, color: MINT, bold: true },
+          { label: 'Por qué', text: f.explanation || f.why || f.note },
+        ],
+        bulletsTitle: 'Dos ejemplos más para fijarlo:',
+        bullets: f.examples || [],
+      });
+    });
+  }
 
   const vocab = [...(evaluation.vocab || []), ...(analysis?.vocab || [])].filter((v, i, a) => a.findIndex((x) => x.es === v.es) === i);
   if (vocab.length) {
@@ -271,19 +384,19 @@ export async function downloadMistakesPdf(plan, evaluation, analysis, sessionNum
   }
 
   b.h2('Practica ahora');
-  const drills = fails.length ? fails : evaluation.rows.slice(0, 3);
-  drills.forEach((r) => {
+  const drills = (faults.length ? faults : []).slice(0, 6);
+  drills.forEach((f) => {
     b.need(26);
-    b.text(r.native, { bold: true, gap: 0.5 });
+    b.text(f.native || f.correct, { bold: true, gap: 0.5 });
     b.text('Repite en voz alta 3 veces:', { size: 9.5, color: SOFT, gap: 0 });
     b.checkboxes(3, b.M + 52, b.y - 4);
-    b.text(`Completa: ${gapFill(r.native)}`, { gap: 0 });
+    b.text(`Completa: ${gapFill(f.native || f.correct)}`, { gap: 0 });
     b.ruledLines(1);
     b.y += 2;
   });
 
   b.h2('Reto final');
-  b.text('Escribe 3 frases tuyas usando las estructuras de la sesión y dilas en voz alta:', { gap: 0 });
+  b.text('Escribe 3 frases tuyas usando las formas correctas de arriba y dilas en voz alta:', { gap: 0 });
   b.ruledLines(3);
   b.finish(`SpeakRuta-Fallos-Sesion-${sessionNumber}.pdf`);
 }

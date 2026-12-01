@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { buildAnalysis } from './lib/metrics';
 import { callTutor, startSession, friendlyError } from './lib/tutorApi';
-import { initAudio, supportsRecording, resetTtsBudget } from './lib/audioEngine';
-import { getGoal, hasAudioConsent, saveAudioConsent, setGoal } from './lib/session';
+import { initAudio, prefetchSpeech, supportsRecording, resetTtsBudget } from './lib/audioEngine';
+import { getGoal, hasAudioConsent, resetDoubts, saveAudioConsent, setGoal } from './lib/session';
 import { downloadMistakesPdf, downloadStudyGuide } from './lib/pdf';
 import { flushPending } from './lib/contacts';
-import { KEYS, UNLOCK_ALL } from './config';
+import { KEYS, PRO_PRICE, PRO_SESSIONS, UNLOCK_ALL } from './config';
 
 import SessionBar from './components/SessionBar';
 import GoalPicker from './components/GoalPicker';
@@ -35,14 +35,14 @@ const STEP_SUB = {
 
 const dedupe = (arr, key) => arr.filter((x, i) => arr.findIndex((y) => y[key].toLowerCase() === x[key].toLowerCase()) === i);
 
-function Intro({ onStart, busy, error, onPrivacy }) {
+function Intro({ onStart, busy, slow, error, onPrivacy }) {
   const [goal, setGoalState] = useState(getGoal().id);
   const [custom, setCustom] = useState(getGoal().custom);
   const [consent, setConsent] = useState(hasAudioConsent());
   const promises = [
     { icon: <Globe />, title: 'Tus fallos reales', text: 'Cada guía y cada sesión se construyen con lo que de verdad dices.' },
     { icon: <Bolt />, title: 'Conversación real', text: 'Habla y el tutor te escucha solo, sin pulsar botones entre turnos.' },
-    { icon: <Lock />, title: 'Sin trampas', text: '5,99 €/mes, cancela en 1 clic. Cero suscripciones anuales sorpresa.' },
+    { icon: <Lock />, title: 'Sin trampas', text: `${PRO_PRICE} con bono flexible de ${PRO_SESSIONS} sesiones al mes. Cancela en 1 clic, cero suscripciones anuales sorpresa.` },
   ];
   const ready = Boolean(goal) && consent;
 
@@ -85,14 +85,27 @@ function Intro({ onStart, busy, error, onPrivacy }) {
           </span>
         </label>
 
-        {error && (
-          <p role="alert" className="mx-auto max-w-md rounded-xl bg-berry/10 px-3 py-2 text-sm font-medium text-berry" data-testid="start-error">
-            {error}
-          </p>
+        {busy && (
+          <div role="status" aria-live="polite" className="mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3 text-left" data-testid="preparing">
+            <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-primary border-t-transparent" aria-hidden="true" />
+            <span className="text-sm">
+              <strong>Preparando micrófono y tu tutor...</strong>
+              {slow && <span className="block text-soft">{slow}</span>}
+            </span>
+          </div>
+        )}
+
+        {error && !busy && (
+          <div role="alert" className="mx-auto max-w-md space-y-2 rounded-2xl bg-berry/10 px-4 py-3 text-sm" data-testid="start-error">
+            <p className="font-medium text-berry">{error}</p>
+            <button type="button" onClick={onStart} className="btn-ghost !min-h-[40px] !px-4 !py-2 text-sm" data-testid="retry-start">
+              Reintentar
+            </button>
+          </div>
         )}
 
         <button type="button" onClick={start} disabled={busy || !ready} className="btn-primary mx-auto w-full max-w-sm text-base" data-testid="start">
-          {busy ? 'Preparando el micro…' : 'Empezar a hablar'} {!busy && <Arrow width={18} height={18} />}
+          {busy ? 'Preparando micrófono y tu tutor...' : 'Empezar a hablar'} {!busy && <Arrow width={18} height={18} />}
         </button>
         <p className="text-xs text-soft">
           {ready ? 'Necesitas un micrófono: hablar es lo que mide tu nivel real.' : 'Elige tu objetivo y acepta el aviso de audio para empezar.'}
@@ -116,6 +129,9 @@ export default function App() {
   const [step, setStep] = useState('loading'); // loading | A | B | C | D
   const [startingAudio, setStartingAudio] = useState(false);
   const [startError, setStartError] = useState('');
+  const [startSlow, setStartSlow] = useState('');
+  const [firstQuestion, setFirstQuestion] = useState(null);
+  const bootRef = useRef(null); // sesión de diagnóstico + primera pregunta, lanzadas en paralelo al micro
   const [gate, setGate] = useState(null); // null | 'denied' | 'none' | 'unsupported' → pantalla bloqueante de micro
   const [micEpoch, setMicEpoch] = useState(0);
 
@@ -131,6 +147,7 @@ export default function App() {
   const [planError, setPlanError] = useState(null);
   const [turns, setTurns] = useState([]); // turnos aceptados de la conversación
   const [blitzItems, setBlitzItems] = useState([]);
+  const [classVocab, setClassVocab] = useState([]); // palabras de las dudas escritas de la clase
   const [evaluation, setEvaluation] = useState(null);
   const [evalError, setEvalError] = useState(null);
   const lastEval = useRef(null);
@@ -165,37 +182,76 @@ export default function App() {
     setDark(next);
   };
 
-  // ── Micrófono OBLIGATORIO + sesión de diagnóstico (topes) ────────────────
-  const openDiagnosis = async () => {
-    try {
-      await startSession('diag');
-      setPhase('diagnosis');
-    } catch (e) {
-      setStartError(friendlyError(e.code));
+  // ── Arranque: micrófono OBLIGATORIO + sesión + primera pregunta, TODO EN PARALELO ────────
+  // La sesión (topes) y la primera pregunta se piden a la vez que el micro, sin esperarse unas a otras.
+  const bootDiagnosis = () => {
+    const boot = bootRef.current || (bootRef.current = { sess: null, q: null });
+    if (!boot.sess) {
+      boot.sess = startSession('diag');
+      boot.sess.catch(() => {
+        if (bootRef.current === boot) bootRef.current = null; // la sesión falló: se vuelve a pedir en el reintento
+      });
     }
+    if (!boot.q) {
+      const q = boot.sess
+        .then(() => callTutor('diagnosis_turn', { history: [], pending: null }))
+        .then((r) => {
+          prefetchSpeech(r.en); // la voz de la 1ª pregunta se descarga mientras tanto
+          return r;
+        });
+      boot.q = q;
+      q.catch(() => {
+        if (boot.q === q) boot.q = null; // solo la pregunta falló: se reintenta sin gastar otro diagnóstico
+      });
+    }
+    return boot;
   };
 
   const startTalking = async () => {
     setStartError('');
+    setStartSlow('');
     if (!supportsRecording) {
       setGate('unsupported');
       return;
     }
-    setStartingAudio(true);
-    const r = await initAudio(); // dentro del toque del usuario: desbloquea audio y abre el micro una vez
-    if (r !== 'ok') {
-      setStartingAudio(false);
-      setGate(r);
+    setStartingAudio(true); // feedback visual inmediato (síncrono, antes de cualquier espera)
+    resetDoubts();
+    const audioP = initAudio({
+      onSlow: (why) =>
+        setStartSlow(why === 'permission' ? 'Esperando tu permiso: pulsa «Permitir» en el aviso del navegador.' : 'El micrófono tarda en responder…'),
+    }); // dentro del toque del usuario
+    const boot = bootDiagnosis();
+    const [a, q] = await Promise.allSettled([audioP, boot.q]);
+    setStartingAudio(false);
+    setStartSlow('');
+    const audio = a.status === 'fulfilled' ? a.value : 'none';
+    if (audio === 'timeout') {
+      setStartError('El micrófono no responde. Cierra otras apps que lo usen (o desconecta y reconecta los auriculares) y pulsa Reintentar.');
       return;
     }
-    await openDiagnosis();
-    setStartingAudio(false);
+    if (audio !== 'ok') {
+      setGate(audio);
+      return;
+    }
+    if (q.status === 'rejected') {
+      setStartError(friendlyError(q.reason?.code));
+      return;
+    }
+    setFirstQuestion(q.value);
+    setPhase('diagnosis');
   };
 
   const onMicGranted = async () => {
     setGate(null);
     setMicEpoch((e) => e + 1);
-    if (phase === 'intro') await openDiagnosis();
+    if (phase !== 'intro') return;
+    try {
+      const q = await bootDiagnosis().q; // la sesión y la pregunta ya estaban en marcha
+      setFirstQuestion(q);
+      setPhase('diagnosis');
+    } catch (e) {
+      setStartError(friendlyError(e?.code));
+    }
   };
 
   // ── Diagnóstico ──────────────────────────────────────────
@@ -254,8 +310,10 @@ export default function App() {
     setEvalError(null);
     setTurns([]);
     setBlitzItems([]);
+    setClassVocab([]);
     setConvKey((k) => k + 1);
     resetTtsBudget();
+    resetDoubts();
     try {
       if (classStarted.current !== n) {
         await startSession('class'); // topes: 2 sesiones/día y 60/mes
@@ -278,24 +336,27 @@ export default function App() {
   };
 
   // Fase 2 → Fase 3: la ronda usa los fallos reales de la conversación; si no hubo fallos, se salta
-  const onConversationDone = ({ turns: done }) => {
+  const onConversationDone = ({ turns: done, vocab }) => {
     setTurns(done);
+    setClassVocab(vocab || []);
     const items = buildBlitzItems(done);
     setBlitzItems(items);
     if (items.length) setStep('C');
-    else runEvaluation(done, []);
+    else runEvaluation(done, [], vocab || []);
   };
 
-  const runEvaluation = (done, blitz) => {
-    lastEval.current = { done, blitz };
+  const runEvaluation = (done, blitz, extraVocab = classVocab) => {
+    lastEval.current = { done, blitz, extraVocab };
     setStep('D');
     setEvaluation(null);
     setEvalError(null);
     callTutor('lesson_eval', {
-      turns: done.map((t) => ({ tutor: t.tutor, said: t.learner, correction: t.correction })),
+      level: analysis?.route.key,
+      // TODOS los fallos de cada turno (no solo el que se dijo en voz alta)
+      turns: done.map((t) => ({ tutor: t.tutor, said: t.learner, faults: t.faults })),
       blitz,
       vocab: dedupe(
-        done.flatMap((t) => t.vocab || []),
+        [...done.flatMap((t) => t.vocab || []), ...extraVocab],
         'es',
       ),
     })
@@ -367,9 +428,9 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 pb-16 sm:py-10">
-        {phase === 'intro' && <Intro onStart={startTalking} busy={startingAudio} error={startError} onPrivacy={() => setPrivacy(true)} />}
+        {phase === 'intro' && <Intro onStart={startTalking} busy={startingAudio} slow={startSlow} error={startError} onPrivacy={() => setPrivacy(true)} />}
 
-        {phase === 'diagnosis' && <DiagnosisChat onComplete={onDiagnosisDone} onMicBlocked={() => setGate('denied')} micEpoch={micEpoch} />}
+        {phase === 'diagnosis' && <DiagnosisChat onComplete={onDiagnosisDone} onMicBlocked={() => setGate('denied')} micEpoch={micEpoch} initialQuestion={firstQuestion} />}
 
         {phase === 'email' && (
           <EmailGate getAnalysis={() => analysisPromise.current} onDone={() => setPhase('result')} onPrivacy={() => setPrivacy(true)} />
@@ -402,7 +463,7 @@ export default function App() {
               <>
                 <LessonStepper step={step} sessionNumber={sessionNumber} title={plan.title} free={sessionNumber === 1} />
                 {step === 'A' && (
-                  <StudyGuide plan={plan} onDownload={() => downloadStudyGuide(plan, sessionNumber)} onNext={() => setStep('B')} />
+                  <StudyGuide plan={plan} onDownload={() => downloadStudyGuide(plan, sessionNumber, profileNow)} onNext={() => setStep('B')} />
                 )}
                 {step === 'B' && (
                   <ClassConversation
@@ -414,7 +475,7 @@ export default function App() {
                     micEpoch={micEpoch}
                   />
                 )}
-                {step === 'C' && <BlitzRound items={blitzItems} onFinish={(results) => runEvaluation(turns, results)} />}
+                {step === 'C' && <BlitzRound items={blitzItems} onFinish={(results) => runEvaluation(turns, results, classVocab)} />}
                 {step === 'D' &&
                   (evaluation ? (
                     <FinalEvaluation
@@ -427,7 +488,7 @@ export default function App() {
                       onNext={nextSession}
                     />
                   ) : evalError ? (
-                    <TutorErrorCard error={evalError} onRetry={() => runEvaluation(lastEval.current.done, lastEval.current.blitz)} />
+                    <TutorErrorCard error={evalError} onRetry={() => runEvaluation(lastEval.current.done, lastEval.current.blitz, lastEval.current.extraVocab)} />
                   ) : (
                     <div className="card">
                       <ThinkingBubble label="Evaluando tu sesión…" />
