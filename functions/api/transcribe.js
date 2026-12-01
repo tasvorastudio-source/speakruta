@@ -1,6 +1,6 @@
 // POST /api/transcribe  (multipart: audio, durationMs)  → Groq Whisper (whisper-large-v3-turbo)
-// Requiere el token de sesión (cabecera x-session-token). Variables: GROQ_API_KEY (obligatoria),
-// WHISPER_MODEL y WHISPER_LANGUAGE (opcionales; por defecto idioma automático para admitir palabras en español).
+// Requiere el token de sesión (cabecera x-session-token). Variables: GROQ_API_KEY (obligatoria) y WHISPER_MODEL (opcional).
+// Siempre /audio/transcriptions (NUNCA /translations) y SIN forzar idioma: detección automática para no traducir el español.
 import { HttpError, jsonReply, errorReply, assertSameOrigin } from '../../server/errors.js';
 import { readToken } from '../../server/sign.js';
 
@@ -9,9 +9,9 @@ const MAX_BYTES = 1_048_576; // 25 s de audio caben de sobra
 const MIN_BYTES = 800;
 const MAX_MS = 26000;
 
-// Contexto para Whisper: hablante nativo de español que habla inglés y puede soltar palabras en español.
+// Contexto para Whisper: transcripción literal bilingüe (NUNCA traducir al inglés lo que se diga en español).
 const PROMPT =
-  'The speaker is a Spanish native learning English. They speak English with a Spanish accent and may say some Spanish words or expressions when they do not know the English. Transcribe exactly what is said: keep Spanish words in Spanish, keep hesitations like uh, um, eh, and keep grammar mistakes as spoken. Do not correct or translate.';
+  "Transcripción literal bilingüe español e inglés. No traduzcas al inglés lo que el hablante diga en español, como 'no sé qué responder' o 'no entiendo'.";
 
 // Frases que Whisper inventa con silencio o ruido
 const HALLUCINATIONS = new Set([
@@ -50,6 +50,8 @@ export function analyzeTranscript(data) {
   const n = norm(text);
   const hallucinated =
     !n ||
+    n.includes('transcripcion literal bilingue') || // con silencio Whisper puede devolver el propio prompt
+
     (HALLUCINATIONS.has(n) && (duration < 3 || (noSpeech ?? 0) > 0.3 || (logprob ?? 0) < -0.9)) ||
     ((noSpeech ?? 0) > 0.8 && (logprob ?? 0) < -0.8);
 
@@ -89,7 +91,6 @@ export async function onRequestPost({ request, env }) {
     if (file.size < MIN_BYTES) return jsonReply({ text: '', empty: true, reason: 'too_short' });
 
     const model = String(env.WHISPER_MODEL || '').trim() || 'whisper-large-v3-turbo';
-    const language = String(env.WHISPER_LANGUAGE || '').trim();
     let lastDetail = '';
     for (let attempt = 0; attempt < 2; attempt++) {
       const out = new FormData();
@@ -98,7 +99,7 @@ export async function onRequestPost({ request, env }) {
       out.append('response_format', 'verbose_json');
       out.append('temperature', '0');
       out.append('prompt', PROMPT);
-      if (language) out.append('language', language);
+      // Sin parámetro `language`: no se fuerza el inglés, así el español se transcribe como español.
 
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 20000);

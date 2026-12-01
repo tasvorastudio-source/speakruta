@@ -9,6 +9,7 @@ import { KEYS, PRO_PRICE, PRO_SESSIONS, UNLOCK_ALL } from './config';
 
 import SessionBar from './components/SessionBar';
 import GoalPicker from './components/GoalPicker';
+import GoalChip from './components/GoalChip';
 import DiagnosisChat from './components/DiagnosisChat';
 import EmailGate from './components/EmailGate';
 import DiagnosisResult from './components/DiagnosisResult';
@@ -410,6 +411,13 @@ export default function App() {
     openSession(np.n, np.past, np.profile, np.promise);
   };
 
+  // Cambio de objetivo dentro de la sesión: se descartan los planes preparados con el objetivo anterior
+  // y se vuelve a generar esta misma sesión con el nuevo.
+  const changeGoal = () => {
+    planPromise.current = null;
+    openSession(sessionNumber, sessionCtx.current.past, sessionCtx.current.profile);
+  };
+
   const inSession = phase === 'session';
   const barLabel = phase === 'result' || inSession ? '' : 'Diagnóstico';
   const progress = inSession ? STEP_PROGRESS[step] : 0;
@@ -438,7 +446,10 @@ export default function App() {
 
         {phase === 'result' &&
           (analysis ? (
-            <DiagnosisResult analysis={analysis} onStart={() => openSession(1, [], baseProfile(analysis))} />
+            <>
+              <GoalChip onApply={() => (planPromise.current = null)} />
+              <DiagnosisResult analysis={analysis} onStart={() => openSession(1, [], baseProfile(analysis))} />
+            </>
           ) : analysisError ? (
             <TutorErrorCard error={analysisError} onRetry={() => runAnalysis(diagnosisHistory.current)} />
           ) : (
@@ -458,6 +469,10 @@ export default function App() {
                   <p className="text-sm text-soft">La IA está diseñando tu calentamiento con tus fallos reales y tu objetivo.</p>
                 </div>
               ))}
+
+            {(plan || step === 'loading') && (
+              <GoalChip applyLabel="Guardar y recargar la sesión" onApply={changeGoal} />
+            )}
 
             {plan && step !== 'loading' && (
               <>

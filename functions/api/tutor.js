@@ -150,6 +150,53 @@ const needStr = (v, max, optional = false) => {
   if (!s && !optional) throw bad();
   return s;
 };
+/** Campo tolerante: si falta o viene vacío se usa un valor seguro en vez de lanzar bad_model_output. */
+const orElse = (v, max, fallback) => clip(v, max) || fallback;
+
+// ── "no sé qué responder" / "no entiendo": NUNCA se rechaza, se desbloquea con pista y pregunta más simple ──
+const plain = (s) =>
+  String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9ñ ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+const HELP_RE =
+  /\b(no se( que)?( (responder|decir|contestar|hablar|explicar))?|no entiendo|no comprendo|no te entiendo|no tengo ni idea|ni idea|do not know( what)?( to)?( (answer|say|respond))?|don t know( what)?( to)?( (answer|say|respond))?|i have no idea|no idea|do not understand|don t understand|i can t answer|help me|ayuda)\b/;
+/** Respuesta corta que es una petición de ayuda y no un intento de respuesta. */
+export function isHelpRequest(answer) {
+  const t = plain(answer);
+  if (!t) return false;
+  return t.split(' ').length <= 10 && HELP_RE.test(t);
+}
+const wordCount = (s) => wordsOf(s).length;
+const SHORT_LIMIT = 8; // menos de 8 palabras (y sin ser petición de ayuda) = hay que animar a hablar más
+
+const HELP_FALLBACK = {
+  en: "No worries, let's make it easier. Start with just one simple sentence, for example: \"I usually...\". What do you think?",
+  es: 'Tranquilo, lo hacemos más fácil. Empieza con una frase sencilla, por ejemplo: «Normalmente yo...». Tú puedes.',
+};
+const REPEAT_FALLBACK = {
+  en: "Sorry, I didn't catch that. Could you say it again out loud?",
+  es: 'Perdona, no te he oído bien. ¿Puedes repetirlo en voz alta?',
+};
+const MORE_FALLBACK = {
+  en: 'Come on, loosen up a bit! Tell me why, or give me an example.',
+  es: '¡Venga, suéltate un poco más! Cuéntame por qué o ponme un ejemplo...',
+};
+const DIAG_FALLBACK_Q = [
+  { en: 'Tell me about yourself and what a normal day looks like for you.', es: 'Cuéntame sobre ti y cómo es un día normal para ti.' },
+  { en: 'Why do you want to learn English? Tell me more about it.', es: '¿Por qué quieres aprender inglés? Cuéntame más.' },
+  { en: 'Tell me about something interesting that happened to you recently.', es: 'Cuéntame algo interesante que te haya pasado hace poco.' },
+  { en: 'What would you do if you could travel anywhere tomorrow? Explain why.', es: '¿Qué harías si pudieras viajar a cualquier sitio mañana? Explica por qué.' },
+];
+const CHAT_FALLBACK = { en: 'Tell me a bit more about that. What happened next?', es: 'Cuéntame un poco más sobre eso. ¿Qué pasó después?' };
+const DEFAULT_BLINDS = [
+  { title: 'Respuestas muy cortas', detail: 'Hablaste poco, así que cuesta ver todos tus fallos reales.', tip: 'En las sesiones practicarás desarrollar cada idea con un motivo y un ejemplo.' },
+  { title: 'Estructura de las frases', detail: 'Hay que consolidar el orden y los tiempos verbales al hablar.', tip: 'El calentamiento de cada sesión trabaja una fórmula de respuesta fija.' },
+  { title: 'Soltura al hablar', detail: 'Falta ganar fluidez para no quedarte en blanco.', tip: 'La conversación real te entrena a seguir hablando sin traducir.' },
+];
 
 // ── objetivo del alumno ──────────────────────────────────────
 const GOALS = {
@@ -196,11 +243,14 @@ const TASKS = {
       const pending = body.pending ? cleanEntry(body.pending) : null;
       if (pending && !pending.tutor_question) throw new HttpError(400, 'bad_pending');
       const accepted = history.length;
-      const gibberish = Boolean(pending && looksUnintelligible(pending.learner_answer));
+      const help = Boolean(pending && isHelpRequest(pending.learner_answer));
+      const gibberish = Boolean(pending && !help && looksUnintelligible(pending.learner_answer));
       const isFinal = Boolean(pending) && accepted + 1 >= 4;
       const nextNumber = accepted + (pending ? 2 : 1);
 
-      const judging = pending
+      const judging = pending && help
+        ? `STEP 1 - the learner said they do not know what to answer or do not understand (a request for help, NEVER nonsense and NEVER an error). Unblock them instantly: set "understood" false, "done" false, "difficulty" "down", "vocab" []. "en" = a warm, short reaction (max 6 words) + a SIMPLER version of the SAME question (do not change topic) + ONE quick example answer starter in English (e.g. "You can start like this: I usually..."), 2-3 short sentences. "es" = Spanish translation plus a one-line tip. Never refuse, never say you did not understand them.`
+        : pending
         ? `STEP 1 - judge learner_last_answer (it answers the question in its "tutor_question"):
 - "understood": false if the answer is nonsense, a stray letter, noise, unrelated gibberish, or impossible to take as a real answer to the question. ${gibberish ? 'The system already detected this answer as unintelligible, so "understood" MUST be false.' : 'Short or weak answers that are real attempts are still understood=true.'}
 - If understood is false: "en" = one short, natural, friendly sentence (max 20 words) saying you did not catch that well and asking them to say their answer again out loud. Do not give hints, examples or sentence starters. "es" = Spanish translation. Set "done" false, "difficulty" "same", "vocab" [].
@@ -237,19 +287,24 @@ Return JSON: {"understood": true, "en": "", "es": "", "difficulty": "up|same|dow
         accepted_conversation: history,
         learner_last_answer: pending,
       });
-      return { system, user, history, pending, gibberish };
+      return { system, user, history, pending, gibberish, help, nextNumber };
     },
     validate(o, ctx) {
-      const understood = ctx.gibberish ? false : o.understood !== false;
       const difficulty = DIFFICULTY.includes(o.difficulty) ? o.difficulty : 'same';
+      if (ctx.help) {
+        // "No sé qué responder": nunca se rechaza; pista + pregunta simplificada, sin contar la respuesta
+        return { understood: false, help: true, en: clipSentence(orElse(o.en, 600, HELP_FALLBACK.en)), es: orElse(o.es, 500, HELP_FALLBACK.es), difficulty: 'down', vocab: [], done: false };
+      }
+      const understood = ctx.gibberish ? false : o.understood !== false;
       if (!understood) {
-        return { understood: false, en: clipSentence(needStr(o.en, 600)), es: needStr(o.es, 500), difficulty: 'same', vocab: [], done: false };
+        return { understood: false, en: clipSentence(orElse(o.en, 600, REPEAT_FALLBACK.en)), es: orElse(o.es, 500, REPEAT_FALLBACK.es), difficulty: 'same', vocab: [], done: false };
       }
       const vocab = ctx.pending ? cleanVocab(o.vocab, 4) : [];
       if (ctx.pending && ctx.history.length + 1 >= 4) {
         return { understood: true, en: '', es: '', difficulty, vocab, done: true };
       }
-      return { understood: true, en: clipSentence(needStr(o.en, 800)), es: needStr(o.es, 700), difficulty, vocab, done: false };
+      const fb = DIAG_FALLBACK_Q[Math.min(DIAG_FALLBACK_Q.length - 1, Math.max(0, ctx.nextNumber - 1))];
+      return { understood: true, en: clipSentence(orElse(o.en, 800, fb.en)), es: orElse(o.es, 700, fb.es), difficulty, vocab, done: false };
     },
   },
 
@@ -291,11 +346,12 @@ Return JSON: {"strength": null | {"title": "", "detail": ""}, "blinds": [{"title
       };
     },
     validate(o, ctx) {
-      if (!Array.isArray(o.blinds) || o.blinds.length < 3) throw bad();
-      const blinds = o.blinds.slice(0, 3).map((b) => ({
-        title: needStr(b?.title, 90),
-        detail: needStr(b?.detail, 400),
-        tip: needStr(b?.tip, 300),
+      // Tolerante: si faltan puntos ciegos o campos (respuestas muy cortas), se rellenan con valores seguros
+      const given = (Array.isArray(o.blinds) ? o.blinds : []).filter((b) => b && typeof b === 'object');
+      const blinds = [0, 1, 2].map((i) => ({
+        title: orElse(given[i]?.title, 90, DEFAULT_BLINDS[i].title),
+        detail: orElse(given[i]?.detail, 400, DEFAULT_BLINDS[i].detail),
+        tip: orElse(given[i]?.tip, 300, DEFAULT_BLINDS[i].tip),
       }));
       let strength = null;
       if (o.strength && typeof o.strength === 'object') {
@@ -323,7 +379,7 @@ Return JSON: {"strength": null | {"title": "", "detail": ""}, "blinds": [{"title
         faults: faults.slice(0, 10),
         vocab: cleanVocab(ctx.spanishFound, 8),
         level,
-        summary_es: needStr(o.summary_es, 700),
+        summary_es: orElse(o.summary_es, 700, 'Hablaste poco, así que el diagnóstico es provisional. En las sesiones te iré pidiendo respuestas más largas para detectar tus fallos reales.'),
         limited,
       };
     },
@@ -433,7 +489,9 @@ Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "warmup": {"for
       if (!pending || !pending.tutor_line) throw new HttpError(400, 'bad_pending');
       const turnNumber = Math.max(1, Math.min(MAX_TURNS, parseInt(body.turnNumber, 10) || 1));
       const isLast = Boolean(body.final) || turnNumber >= MAX_TURNS;
-      const gibberish = looksUnintelligible(pending.learner_answer);
+      const help = isHelpRequest(pending.learner_answer);
+      const gibberish = !help && looksUnintelligible(pending.learner_answer);
+      const short = !help && !gibberish && wordCount(pending.learner_answer) < SHORT_LIMIT;
       const faults = cleanFaults(body.faults, 6);
       const recentTutor = [...history.map((h) => h.tutor), pending.tutor_line].slice(-4);
       const system = `${BASE_RULES}
@@ -441,17 +499,27 @@ ${goalLine(g)}
 TASK: you are the conversation tutor of a spoken class (at most ${MAX_TURNS} learner turns, 7 minutes). Class: "${plan.title}". Topic: "${plan.topic}". The learner just warmed up with: ${JSON.stringify(plan.key_phrases)}. Real faults of this learner to watch for: ${JSON.stringify(faults)}.
 This is turn ${turnNumber} of ${MAX_TURNS}. You receive the recent conversation ("tutor" = your own previous lines) and "learner_last_answer" (their answer to "tutor_line").
 STEP 1 - judge learner_last_answer:
-- "understood": false if it is nonsense, a stray letter, noise, unrelated gibberish, or impossible to take as a real answer. ${gibberish ? 'The system already detected it as unintelligible, so "understood" MUST be false.' : 'Short or weak answers that are real attempts are understood=true.'}
-- If understood is false: "en" = one short, natural, friendly sentence saying you did not catch that and asking them to say it again out loud (no hints), "es" = translation, "faults" [], "spoken" null, "vocab" [], "done" false.
+${
+  help
+    ? `- HELP REQUEST: the learner said they do not know what to answer or do not understand. This is NEVER nonsense and NEVER an error: set "understood" false, "faults" [], "spoken" null, "vocab" [], "done" false, "difficulty" "down". "en" = a warm short reaction + a SIMPLER version of your last question (same topic) + ONE quick example starter in English (2-3 short sentences). "es" = Spanish translation plus a one-line tip. Never refuse them.`
+    : `- "understood": false if it is nonsense, a stray letter, noise, unrelated gibberish, or impossible to take as a real answer. ${gibberish ? 'The system already detected it as unintelligible, so "understood" MUST be false.' : 'Short or weak answers that are real attempts are understood=true.'}
+- If understood is false: "en" = one short, natural, friendly sentence saying you did not catch that and asking them to say it again out loud (no hints), "es" = translation, "faults" [], "spoken" null, "vocab" [], "done" false.`
+}
 STEP 2 - if understood:
-- ERROR LOG (invisible to the learner and it must be COMPLETE): "faults" lists EVERY real mistake in learner_last_answer, not only the one you mention aloud: wrong tense or conjugation, missing key word, wrong preposition or article, Spanish calque, Spanish word or expression. Each: {"type": "tense|connector|spanish_word|grammar|vocabulary", "said": "<their exact words containing the mistake>", "native": "<the corrected natural sentence>", "why": "<max 14 Spanish words>", "es": "<a short Spanish sentence expressing the same idea, usable as a quick reflex drill, e.g. Tengo 25 años>"}. Never invent mistakes: if the answer is fine (even if simple), "faults" is [].
-- "spoken": the 0-based index in "faults" of the ONE mistake you recast aloud in "en" (the most important one), or null if you do not mention any mistake aloud. Micro-errors you skip aloud must still be in "faults".
+- ZERO COMPLACENCY (strict): you are FORBIDDEN to ignore any grammar or tense mistake, even if the sentence is short and perfectly understandable. Whenever there is a mistake (verb tense, conjugation, preposition, article, missing subject, missing word, Spanish word or calque) you MUST point it out aloud in "en" and say how it sounds in natural native English, in a varied and natural way, BEFORE continuing the conversation, and you MUST log it in "faults". Only an answer with truly no mistakes gets no correction.
+- ERROR LOG (invisible to the learner and it must be COMPLETE): "faults" lists EVERY real mistake in learner_last_answer, not only the one you mention aloud: wrong tense or conjugation, missing subject or key word, wrong preposition or article, Spanish calque, Spanish word or expression. Each: {"type": "tense|connector|spanish_word|grammar|vocabulary", "said": "<their exact words containing the mistake>", "native": "<the corrected natural sentence>", "why": "<max 14 Spanish words>", "es": "<a short Spanish sentence expressing the same idea, usable as a quick reflex drill, e.g. Tengo 25 años>"}. Never invent mistakes: if the answer is fine (even if simple), "faults" is [].
+- "spoken": the 0-based index in "faults" of the ONE mistake you recast aloud in "en" (the most important one). If "faults" is not empty it MUST NOT be null. Further micro-errors must still be in "faults".
 - "vocab": Spanish words or expressions they said instead of English, each {"es": "", "en": "<native English>"} (max 3; empty if none).
 - VOICE AND STYLE (very important: you must sound like a real person who is genuinely listening, never like a script or a questionnaire):
   * React to the CONTENT of what they said (a specific detail, a feeling), never with a stock reaction.
   * NEVER begin two of your messages the same way. Look at your previous lines in recent_conversation and choose a different first word and a different structure. Do NOT use generic praise such as "Great!", "Good job!", "Nice!", "Oh, how nice!", "Awesome!" or "Perfect!"; if you want to praise, say something specific in fresh words and not in consecutive turns.
   * When you correct a mistake aloud: recast it briefly and warmly, take the pressure off so they do not freeze, and continue the thread immediately with ONE follow-up question. Vary how you reassure EVERY time and never repeat a reassurance you already used. Sometimes use a light joke, sometimes "easy fix", sometimes just fix it on the fly with a friendly tone and say nothing about notes. Mention that you will keep it in their notes or PDF only rarely (at most once in the whole class) and always in fresh words.
   * Max 2-3 short sentences and ${MAX_TUTOR_CHARS} characters in total, with ONE follow-up question that follows the thread of the conversation.
+${
+  short && !isLast
+    ? `- SHORT ANSWER RULE (strict): the learner said fewer than ${SHORT_LIMIT} words. Do NOT accept the idea and move on. After recasting any mistake (if there is one), actively push them to develop it: encourage them to say more with a varied, friendly line such as "Come on, loosen up a bit! Tell me why, or give me an example..." about the SAME topic, with no new topic. "es" must include the Spanish nudge "¡Venga, suéltate un poco más! Cuéntame por qué o ponme un ejemplo...". Still log every mistake in "faults".`
+    : ''
+}
 - ADAPT: if their answers are strong, make the follow-up more demanding ("difficulty": "up"); if they struggle or answer very briefly, simplify ("down"); otherwise "same".
 ${isLast ? '- THIS IS THE LAST TURN: set "done" true and make "en" a short warm closing in fresh words (max 110 characters, no question).' : '- "done" is false.'}
 - "es": faithful Spanish translation of "en".
@@ -460,24 +528,30 @@ Return JSON: {"understood": true, "en": "", "es": "", "faults": [], "spoken": nu
         system,
         user: JSON.stringify({ turn_number: turnNumber, recent_conversation: history, learner_last_answer: pending }),
         gibberish,
+        help,
         isLast,
+        short,
         recentTutor,
       };
     },
     validate(o, ctx) {
+      if (ctx.help) {
+        return { understood: false, help: true, en: clipSentence(orElse(o.en, 600, HELP_FALLBACK.en)), es: orElse(o.es, 500, HELP_FALLBACK.es), faults: [], correction: null, difficulty: 'down', vocab: [], done: false };
+      }
       const understood = ctx.gibberish ? false : o.understood !== false;
       if (!understood) {
-        return { understood: false, en: clipSentence(needStr(o.en, 600)), es: needStr(o.es, 500), faults: [], correction: null, difficulty: 'same', vocab: [], done: false };
+        return { understood: false, en: clipSentence(orElse(o.en, 600, REPEAT_FALLBACK.en)), es: orElse(o.es, 500, REPEAT_FALLBACK.es), faults: [], correction: null, difficulty: 'same', vocab: [], done: false };
       }
-      const en = clipSentence(needStr(o.en, 800), ctx.isLast ? 140 : MAX_TUTOR_CHARS);
+      const en = clipSentence(orElse(o.en, 800, ctx.isLast ? 'Thanks, that was a good class. See you next time!' : CHAT_FALLBACK.en), ctx.isLast ? 140 : MAX_TUTOR_CHARS);
       // Anti-robot: si repite el arranque de un turno anterior se reintenta una vez (la 2ª vez se acepta)
       if (ctx.attempt === 0 && !ctx.isLast && repeatsOpener(en, ctx.recentTutor)) throw bad();
       const faults = cleanTurnFaults(o.faults);
-      const spoken = Number.isInteger(o.spoken) && o.spoken >= 0 && o.spoken < faults.length ? o.spoken : null;
+      // Cero complacencia: si hay fallos siempre se muestra una corrección (la principal si el modelo no la marcó)
+      const spoken = Number.isInteger(o.spoken) && o.spoken >= 0 && o.spoken < faults.length ? o.spoken : faults.length ? 0 : null;
       return {
         understood: true,
         en,
-        es: needStr(o.es, 700),
+        es: orElse(o.es, 700, ctx.short && !ctx.isLast ? MORE_FALLBACK.es : CHAT_FALLBACK.es),
         faults,
         correction: spoken == null ? null : faults[spoken],
         difficulty: DIFFICULTY.includes(o.difficulty) ? o.difficulty : 'same',
@@ -857,13 +931,25 @@ function askModel(env, args) {
 }
 
 export function parseJsonLoose(text) {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
+  const src = String(text || '');
+  const start = src.indexOf('{');
+  const end = src.lastIndexOf('}');
   if (start < 0 || end <= start) throw bad();
+  const body = src.slice(start, end + 1);
   try {
-    return JSON.parse(text.slice(start, end + 1));
+    return JSON.parse(body);
   } catch {
-    throw bad();
+    // Auto-reparación de fallos típicos: comas finales, comillas tipográficas y saltos de línea dentro de textos
+    try {
+      return JSON.parse(
+        body
+          .replace(/[\u201C\u201D]/g, '"')
+          .replace(/,\s*([}\]])/g, '$1')
+          .replace(/[\u0000-\u001F]+/g, ' '),
+      );
+    } catch {
+      throw bad();
+    }
   }
 }
 
@@ -876,8 +962,9 @@ async function runTask(env, task, body) {
       const text = await askModel(env, {
         system: attempt > 0 && task.retryNote ? `${built.system}\n${task.retryNote}` : built.system,
         user: built.user,
-        maxTokens: task.maxTokens,
-        temperature: task.temperature,
+        // Reintento silencioso: si la 1ª salida venía cortada o mal formada, se da más margen de tokens
+        maxTokens: attempt > 0 ? Math.round(task.maxTokens * 1.5) : task.maxTokens,
+        temperature: attempt > 0 ? Math.min(task.temperature, 0.5) : task.temperature,
       });
       return task.validate(parseJsonLoose(text), built);
     } catch (e) {
