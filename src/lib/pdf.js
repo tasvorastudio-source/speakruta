@@ -359,7 +359,63 @@ export async function downloadMistakesPdf(plan, evaluation, analysis, sessionNum
     });
   }
 
-  const vocab = [...(evaluation.vocab || []), ...(analysis?.vocab || [])].filter((v, i, a) => a.findIndex((x) => x.es === v.es) === i);
+  // ── Cuaderno de apuntes: SOLO lo que falló o no supo decir ──
+  const nb = evaluation.notebook;
+  if (nb?.vocab?.length || nb?.tenses?.length || nb?.rules?.length || nb?.fluency_tips?.length) {
+    b.h2('Tu cuaderno de apuntes (solo lo que fallaste hoy)');
+  }
+  if (nb?.vocab?.length) {
+    b.h2('Vocabulario y expresiones recuperadas');
+    nb.vocab.forEach((v) =>
+      b.card({
+        title: `${v.es}  ->  ${v.en}`,
+        color: MINT,
+        rows: [{ label: 'Cómo usarla', text: v.usage }],
+        bulletsTitle: 'Dos frases reales:',
+        bullets: v.examples || [],
+      }),
+    );
+  }
+  if (nb?.tenses?.length) {
+    b.h2('Tiempos verbales en los que fallaste');
+    nb.tenses.forEach((t) => {
+      b.text(t.name, { bold: true, color: BERRY, gap: 0.5 });
+      if (t.when_es) b.text(`Cuándo se usa: ${t.when_es}`, { size: 9.5, gap: 1 });
+      b.table(
+        [
+          { label: 'Forma', w: 0.25 },
+          { label: 'Ejemplo', w: 0.75 },
+        ],
+        [
+          [{ t: 'Afirmativa', bold: true }, t.forms.affirmative],
+          [{ t: 'Negativa', bold: true }, t.forms.negative],
+          [{ t: 'Pregunta', bold: true }, t.forms.question],
+        ].filter((r) => r[1]),
+      );
+      if (t.example) b.text(`Contraste: ${t.example}`, { size: 9.5, color: SOFT, gap: 2 });
+    });
+  }
+  if (nb?.rules?.length) {
+    b.h2('Reglas prácticas de lo que fallaste');
+    nb.rules.forEach((r) =>
+      b.card({
+        title: r.title,
+        color: BRAND,
+        rows: [{ label: 'Regla', text: r.rule_es }],
+        bulletsTitle: 'Contraste:',
+        bullets: (r.contrast || []).map((c) => (c.wrong ? `${c.wrong}  ->  ${c.right}` : c.right)),
+      }),
+    );
+  }
+  if (nb?.fluency_tips?.length) {
+    b.h2('Consejos de expresión oral y fluidez');
+    nb.fluency_tips.forEach((tip) => b.text(`- ${tip}`, { gap: 1 }));
+  }
+
+  const nbEs = new Set((nb?.vocab || []).map((v) => v.es.toLowerCase()));
+  const vocab = [...(evaluation.vocab || []), ...(analysis?.vocab || [])]
+    .filter((v, i, a) => a.findIndex((x) => x.es === v.es) === i)
+    .filter((v) => !nbEs.has(String(v.es).toLowerCase()));
   if (vocab.length) {
     b.h2('Palabras que dijiste en español');
     b.table(

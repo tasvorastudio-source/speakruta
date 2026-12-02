@@ -238,6 +238,44 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const seed = () => Math.random().toString(36).slice(2, 8);
 
 
+/** Cuaderno de apuntes: saneado tolerante. El vocabulario del alumno siempre aparece, aunque la IA falle. */
+function cleanNotebook(o, vocab) {
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const ex = (v) => arr(v).map((x) => clip(x, 160)).filter(Boolean).slice(0, 2);
+  const given = new Map(arr(o?.vocab).map((v) => [clip(v?.es, 80).toLowerCase(), v]));
+  const nbVocab = (vocab || []).map((v) => {
+    const g = given.get(v.es.toLowerCase());
+    return { es: v.es, en: clip(g?.en, 80) || v.en, usage: clip(g?.usage, 220), examples: ex(g?.examples) };
+  });
+  return {
+    vocab: nbVocab,
+    tenses: arr(o?.tenses)
+      .slice(0, 4)
+      .map((t) => ({
+        name: clip(t?.name, 60),
+        when_es: clip(t?.when_es, 260),
+        forms: { affirmative: clip(t?.forms?.affirmative, 160), negative: clip(t?.forms?.negative, 160), question: clip(t?.forms?.question, 160) },
+        example: clip(t?.example, 200),
+      }))
+      .filter((t) => t.name && (t.forms.affirmative || t.when_es)),
+    rules: arr(o?.rules)
+      .slice(0, 5)
+      .map((r) => ({
+        title: clip(r?.title, 90),
+        rule_es: clip(r?.rule_es, 320),
+        contrast: arr(r?.contrast).slice(0, 2).map((c) => ({ wrong: clip(c?.wrong, 140), right: clip(c?.right, 140) })).filter((c) => c.right),
+      }))
+      .filter((r) => r.title && r.rule_es),
+    fluency_tips: arr(o?.fluency_tips).map((x) => clip(x, 260)).filter(Boolean).slice(0, 4),
+  };
+}
+
+const cleanRecheck = (arr) =>
+  (Array.isArray(arr) ? arr : [])
+    .slice(0, 3)
+    .map((r) => ({ target: clip(r?.target, 160), es: clip(r?.es, 160), from: clip(r?.from, 120) }))
+    .filter((r) => r.target);
+
 const cleanDetail = (d) => ({
   rule: clip(d?.rule, 80),
   explanation: clip(d?.explanation, 400),
@@ -424,6 +462,9 @@ Return JSON: {"strength": null | {"title": "", "detail": ""}, "blinds": [{"title
         weak_points: (Array.isArray(p?.weak_points) ? p.weak_points : []).slice(0, 5).map((w) => clip(w, 160)),
         planned_focus: clip(p?.next_focus, 200),
         dynamic: clip(p?.dynamic, 60),
+        // Lo que falló o no supo decir en esa clase: se comprueba de forma natural en la nueva
+        failed_phrases: (Array.isArray(p?.faults) ? p.faults : []).slice(0, 6).map((f) => ({ said: clip(f?.said, 120), native: clip(f?.native || f?.correct, 140), type: FAULT_TYPES.includes(f?.type) ? f.type : 'grammar' })).filter((f) => f.native),
+        words_it_could_not_say: cleanVocab(p?.vocab, 5),
       }));
       if (!faults.length && !blinds.length && !previous.length) throw new HttpError(400, 'no_profile');
       const system = `${BASE_RULES}
@@ -434,6 +475,8 @@ TASK: design the 60-SECOND ACTIVE WARM-UP of spoken class number ${n}, built fro
 - Their main blind spots: ${JSON.stringify(blinds)} (internal starting level "${level}", never show it).
 - Previous classes (most recent last): ${JSON.stringify(previous)}. Target the weak points and planned focus from them; if scores were high, raise the difficulty clearly; if low, consolidate.
 - REAL PROGRESSION (class ${n}, demand level ${Math.min(10, 2 + n)}/10): every class must be clearly more demanding than the previous ones in exigency, vocabulary and structure complexity. Guide: classes 1-2 simple connectors and basic past/present; 3-4 mixed tenses, giving reasons and opinions; 5-6 conditionals, hypotheticals, phrasal verbs, comparing options; 7+ nuance, idioms, register, abstract topics, longer and more precise answers. Recycle the learner's earlier faults and weak points in new contexts. NEVER repeat a previous class's situation or dynamic (previous dynamics: ${JSON.stringify(previous.map((p) => p.dynamic).filter(Boolean))}); pick a clearly different "dynamic" (for example job interview, role-play at a counter, problem-solving with a complication, storytelling, negotiation, debate, phone call, giving instructions, polite complaint, small talk with a stranger).
+- ALWAYS ADVANCE: every class has a NEW mission, a NEW topic and NEW vocabulary (never reuse the situation, topic or topic_vocab of previous classes: ${JSON.stringify(previous.map((p) => p.title))}). The learner must feel real progress, never repetition.
+- "recheck": the previous class (the last item of the previous classes list) has "failed_phrases" and "words_it_could_not_say". Pick up to 3 of the most important ones and write them as checks to verify NATURALLY inside the NEW mission during the first 2-3 turns. Each: {"target": "<the correct natural English the learner must produce>", "es": "<the same idea in Spanish>", "from": "<what they said wrong before, or the Spanish word>"}. Use ONLY items from that data; return [] when there is no previous class. The opener must already provoke the FIRST check inside the new scene (without sounding like an exercise).
 - "topic": ONE concrete, realistic situation for this class inside the learner's goal (a short English label); keep it fresh versus previous classes.
 - "dynamic": the name of this class's dynamic (English, max 40 characters). "mission": ONE English sentence (max 160 characters) describing the realistic MISSION of block 1 (turns 1-4): who the learner is talking to, where, and what they must achieve. "twist": ONE English sentence (max 160 characters) with an unexpected TWIST or clear difficulty jump in the same scene for block 2 (turns 5-8).
 - "warmup.formula": a practical ANSWER FORMULA (a mental structure so the learner never goes blank) fitted to the goal, the concrete goal and the learner's real level, and to the tense or structure they get wrong: "name" (short label), "frame" (an English sentence frame with ___ gaps), "steps_es" (exactly 3 short Spanish steps), "example" (one complete natural sentence that follows the frame, max 110 characters, about the topic).
@@ -443,7 +486,7 @@ TASK: design the 60-SECOND ACTIVE WARM-UP of spoken class number ${n}, built fro
 - FORBIDDEN: generic starter phrases such as "I'm ___", "I work as a ___", greetings or self-introductions, unless the learner's real fault is exactly that. Never add content unrelated to their faults and goal.
 - "opener": the tutor's first spoken line that starts the MISSION scene in character: friendly, ONE open question, max 2 short sentences and 200 characters; "es" is its Spanish translation.
 - "title": short Spanish title describing what this class fixes (max 9 words). "goal": one Spanish sentence. "focus": max 6 Spanish words.
-Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "dynamic": "", "mission": "", "twist": "", "warmup": {"formula": {"name": "", "frame": "", "steps_es": ["", "", ""], "example": ""}, "connectors": [{"en": "", "es": "", "example": "", "why": ""}, {...}, {...}], "activation": {"en": "", "es": ""}}, "topic_vocab": [{"en": "", "es": ""}], "opener": {"en": "", "es": ""}}`;
+Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "dynamic": "", "mission": "", "twist": "", "recheck": [{"target": "", "es": "", "from": ""}], "warmup": {"formula": {"name": "", "frame": "", "steps_es": ["", "", ""], "example": ""}, "connectors": [{"en": "", "es": "", "example": "", "why": ""}, {...}, {...}], "activation": {"en": "", "es": ""}}, "topic_vocab": [{"en": "", "es": ""}], "opener": {"en": "", "es": ""}}`;
       return { system, user: JSON.stringify({ class_number: n }), n };
     },
     validate(o, ctx) {
@@ -466,6 +509,7 @@ Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "dynamic": "", 
         twist: orElse(o.twist, 200, 'Something unexpected changes in the situation and the learner has to react.'),
         // Inversion de papeles (el alumno pregunta al tutor) en las clases impares: variedad real entre clases
         ask: (ctx?.n || 1) % 2 === 1,
+        recheck: (ctx?.n || 1) > 1 ? cleanRecheck(o.recheck) : [],
         warmup: {
           formula: {
             name: needStr(w.formula.name, 90),
@@ -503,6 +547,7 @@ Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "dynamic": "", 
         mission: clip(body.plan?.mission, 220),
         twist: clip(body.plan?.twist, 220),
         ask: Boolean(body.plan?.ask),
+        recheck: cleanRecheck(body.plan?.recheck),
       };
       const history = (Array.isArray(body.history) ? body.history : []).slice(-6).map((h) => ({
         tutor: clip(h?.tutor, 300),
@@ -564,6 +609,15 @@ STEP 2 - if understood:
   * When you correct a mistake aloud: recast it briefly and warmly, take the pressure off so they do not freeze, and continue the thread immediately with ONE follow-up question. Vary how you reassure EVERY time and never repeat a reassurance you already used. Sometimes use a light joke, sometimes "easy fix", sometimes just fix it on the fly with a friendly tone and say nothing about notes. Mention that you will keep it in their notes or PDF only rarely (at most once in the whole class) and always in fresh words.
   * Max 2-3 short sentences and ${MAX_TUTOR_CHARS} characters in total, with ONE follow-up question that follows the thread of the conversation.
 ${
+  plan.recheck.length && turnNumber <= 3
+    ? `- PREVIOUS-CLASS CHECK (natural, never sounding like an exercise). Targets the learner failed or could not say last class: ${JSON.stringify(plan.recheck)}. ${
+        plan.recheck[turnNumber - 1] ? `learner_last_answer was meant to make them use target #${turnNumber - 1}: if they used it correctly, say nothing special and RAISE the bar in your follow-up; if they failed it again, recast it on the fly in a light way (it stays on their review radar and must be logged in "faults").` : ''
+      } ${
+        plan.recheck[turnNumber] ? `Your follow-up question must make the learner naturally need target #${turnNumber} ("${plan.recheck[turnNumber].target}") inside the current scene, without giving it away.` : 'Once all targets are checked, keep raising the difficulty.'
+      }`
+    : ''
+}
+${
   short && !isLast
     ? `- SHORT ANSWER RULE (strict): the learner said fewer than ${SHORT_LIMIT} words. Do NOT accept the idea and move on. After recasting any mistake (if there is one), actively push them to develop it: encourage them to say more with a varied, friendly line such as "Come on, loosen up a bit! Tell me why, or give me an example..." about the SAME topic, with no new topic. "es" must include the Spanish nudge "¡Venga, suéltate un poco más! Cuéntame por qué o ponme un ejemplo...". Still log every mistake in "faults".`
     : ''
@@ -622,6 +676,7 @@ Return JSON: {"understood": true, "en": "", "es": "", "faults": [], "spoken": nu
         tutor: clip(t?.tutor, 300),
         said: clip(t?.said, 500),
         faults: cleanTurnFaults(t?.faults),
+        signals: cleanSignals(t?.signals, t?.said),
       }));
       if (!turns.some((t) => t.said)) throw new HttpError(400, 'empty_turns');
       const flat = [];
@@ -661,8 +716,27 @@ ${goalLine(g)}
 TASK: for EACH mistake in the list you receive, write its teaching detail. Same "i" as the input. ${exampleRule}
 Return JSON: {"details": [{"i": 0, "rule": "", "explanation": "", "examples": ["", ""]}]} where each object follows: ${detailShape}`;
 
-      const [main, ...detailRes] = await Promise.all([
+      // 3) Cuaderno de apuntes: SOLO lo que falló o no supo decir (vocabulario, tiempos con cuadro, reglas, fluidez)
+      const notebookSystem = `${BASE_RULES}
+${goalLine(g)}
+TASK: write this learner's personal NOTEBOOK for the class they just did. Cover ONLY what the learner actually failed or could not say, using the data you receive. NO generic theory about things they did not fail. Include also the mistakes you can see in the learner turns that are missing from "faults". If there is no evidence for a section, return an empty array for it.
+Return:
+- "vocab": one item for each word or expression in "words_said_in_spanish_or_asked" (max 8): {"es": "<what they said or asked>", "en": "<native English>", "usage": "<Spanish, 1 sentence: how and when to use it>", "examples": ["<real sentence in context>", "<second one>"]}.
+- "tenses": ONLY tenses, conjugations or auxiliaries in which they failed (max 4; e.g. Future, Past Simple, Present Simple, is/are, do/does, irregular verbs): {"name": "<tense or structure, English name>", "when_es": "<Spanish: when it is used, 1-2 short sentences>", "forms": {"affirmative": "<example with the verb they failed>", "negative": "<same verb>", "question": "<same verb>"}, "example": "<one natural sentence contrasting their mistake with the right form>"}.
+- "rules": prepositions, word order, false friends, calques or sentence structures they failed (max 5): {"title": "<Spanish, short>", "rule_es": "<simple practical rule, max 2 sentences>", "contrast": [{"wrong": "<their real mistake or the typical wrong version>", "right": "<correct version>"}]} (1-2 contrasts each).
+- "fluency_tips": 2-4 concrete Spanish tips for speaking and fluency grounded ONLY in the data (seconds_before_speaking, words_per_minute, very short answers, hesitations or fillers visible in their words, Spanish calques). Empty array if the data shows nothing.
+${exampleRule}
+Return JSON: {"vocab": [], "tenses": [], "rules": [], "fluency_tips": []}`;
+      const notebookUser = JSON.stringify({
+        faults: flat.slice(0, 40).map((f) => ({ type: f.type, said: f.said, native: f.native, why: f.why })),
+        words_said_in_spanish_or_asked: vocab,
+        learner_turns: turns.map((t, i) => ({ turn: i, learner: t.said, speech_signals: t.signals })),
+        reflex_round: blitz,
+      });
+
+      const [main, notebookRaw, ...detailRes] = await Promise.all([
         askJsonSafe(env, { system: mainSystem, user: mainUser, maxTokens: 2600, temperature: 0.2 }),
+        askJsonSafe(env, { system: notebookSystem, user: notebookUser, maxTokens: 4200, temperature: 0.3 }),
         ...chunks.map((c) => askJsonSafe(env, { system: detailSystem, user: JSON.stringify({ mistakes: c }), maxTokens: 2200, temperature: 0.2 })),
       ]);
 
@@ -712,6 +786,7 @@ Return JSON: {"details": [{"i": 0, "rule": "", "explanation": "", "examples": ["
         weak_points: weak,
         faults,
         vocab,
+        notebook: cleanNotebook(notebookRaw, vocab),
         next_focus: clip(main?.next_focus, 200) || 'Consolidar lo practicado en esta clase',
       };
     },

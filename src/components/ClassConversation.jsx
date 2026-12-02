@@ -71,7 +71,7 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
     setSay(null);
     try {
       const r = await callTutor('chat_turn', {
-        plan: { title: plan.title, topic: plan.topic, phrases, mission: plan.mission, twist: plan.twist, ask: plan.ask },
+        plan: { title: plan.title, topic: plan.topic, phrases, mission: plan.mission, twist: plan.twist, ask: plan.ask, recheck: plan.recheck },
         history: history.slice(-6).map((t) => ({ tutor: t.tutor, learner: t.learner, faults: t.faults })),
         faults: profile.faults.slice(0, 6),
         ...params,

@@ -391,7 +391,7 @@ export default function App() {
     callTutor('lesson_eval', {
       level: analysis?.route.key,
       // TODOS los fallos de cada turno (no solo el que se dijo en voz alta)
-      turns: done.map((t) => ({ tutor: t.tutor, said: t.learner, faults: t.faults })),
+      turns: done.map((t) => ({ tutor: t.tutor, said: t.learner, faults: t.faults, signals: t.signals })),
       blitz,
       vocab: dedupe(
         [...done.flatMap((t) => t.vocab || []), ...extraVocab],
@@ -414,6 +414,9 @@ export default function App() {
       weak_points: evaluation.weak_points,
       next_focus: evaluation.next_focus,
       dynamic: plan.dynamic,
+      // lo que falló o no supo decir: la sesión siguiente lo comprueba de forma natural
+      faults: (evaluation.faults || []).slice(0, 6).map((f) => ({ said: f.said, native: f.native || f.correct, type: f.type })),
+      vocab: (evaluation.vocab || []).slice(0, 5),
     };
     const past = [...sessions, summary];
     const profile = nextProfile(analysis, evaluation);
