@@ -374,28 +374,43 @@ export async function downloadMistakesPdf(plan, evaluation, analysis, sessionNum
   if (tenses.length || rules.length || exercises.length) {
     b.h2(`${++n}. Tus apuntes personalizados (solo de lo que fallaste hoy)`);
     tenses.forEach((t) => {
-      b.text(t.name, { bold: true, color: BERRY, gap: 0.5 });
-      if (t.when_es) b.text(t.when_es, { size: 9.5, gap: 1 });
-      const rows = [
-        [{ t: 'Afirmativa', bold: true }, t.forms.affirmative],
-        [{ t: 'Negativa', bold: true }, t.forms.negative],
-        [{ t: 'Pregunta', bold: true }, t.forms.question],
-      ].filter((r) => r[1]);
-      if (rows.length)
+      b.need(95); // la tabla didáctica no se parte entre páginas
+      b.text(t.name, { size: 11.5, bold: true, color: BERRY, gap: 0.5 });
+      if (t.when_es) b.text(`Cuándo se usa: ${t.when_es}`, { size: 9.5, gap: 1.5 });
+      if (t.structures.length) {
         b.table(
           [
-            { label: 'Forma', w: 0.22 },
-            { label: 'Ejemplo', w: 0.78 },
+            { label: 'Tipo', w: 0.14 },
+            { label: 'Estructura / Fórmula', w: 0.27 },
+            { label: 'Explicación clave', w: 0.31 },
+            { label: 'Ejemplos reales', w: 0.28 },
           ],
-          rows,
+          t.structures.map((x) => [{ t: x.kind, bold: true, color: BRAND }, { t: x.formula, bold: true }, x.explain, x.examples.join('\n')]),
         );
-      if (t.example) b.text(`Tu caso: ${t.example}`, { size: 9.5, color: SOFT, gap: 2 });
+      }
+      if (t.exception) b.box(`Excepción importante${t.exception.title ? ` - ${t.exception.title}` : ''}: ${t.exception.text}`, { fill: [255, 249, 236], stroke: SUN });
+      if (t.short_answers) b.text(`Respuestas cortas: ${t.short_answers}`, { size: 9.5, bold: true, color: MINT, gap: 1 });
+      if (t.example) b.text(`Tu caso: ${t.example}`, { size: 9.5, color: SOFT, gap: 3 });
     });
     rules.forEach((r) => {
-      b.text(r.title, { bold: true, color: BRAND, gap: 0.5 });
-      b.text(r.rule_es, { size: 9.5, gap: 1 });
-      (r.contrast || []).forEach((c) => b.text(c.wrong ? `${c.wrong}  ->  ${c.right}` : c.right, { size: 9.5, bold: true, gap: 0.5 }));
-      b.y += 1.5;
+      b.need(60);
+      b.card({
+        title: r.title,
+        color: BRAND,
+        rows: [
+          { label: 'Fórmula / Regla de oro', text: r.formula, bold: true, color: BRAND },
+          { label: 'Por qué fallamos en español', text: r.why_es },
+        ],
+      });
+      if (r.contrast?.length) {
+        b.table(
+          [
+            { label: 'Incorrecto', w: 0.5 },
+            { label: 'Nativo', w: 0.5 },
+          ],
+          r.contrast.map((c) => [{ t: c.wrong || '-', color: BERRY }, { t: c.right, bold: true, color: MINT }]),
+        );
+      }
     });
     if (exercises.length) {
       b.text('Practica: completa los huecos', { bold: true, color: BRAND, gap: 1 });

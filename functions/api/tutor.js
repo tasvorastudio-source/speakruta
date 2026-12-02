@@ -250,22 +250,33 @@ function cleanNotebook(o, vocab) {
   return {
     vocab: nbVocab,
     tenses: arr(o?.tenses)
-      .slice(0, 4)
+      .slice(0, 3)
       .map((t) => ({
         name: clip(t?.name, 60),
-        when_es: clip(t?.when_es, 260),
-        forms: { affirmative: clip(t?.forms?.affirmative, 160), negative: clip(t?.forms?.negative, 160), question: clip(t?.forms?.question, 160) },
-        example: clip(t?.example, 200),
+        when_es: clip(t?.when_es, 300),
+        structures: arr(t?.structures)
+          .slice(0, 3)
+          .map((x) => ({
+            kind: clip(x?.kind, 20) || 'Afirmativa',
+            formula: clip(x?.formula, 120),
+            explain: clip(x?.explain, 240),
+            examples: arr(x?.examples).map((e) => clip(e, 140)).filter(Boolean).slice(0, 2),
+          }))
+          .filter((x) => x.formula || x.examples.length),
+        exception: t?.exception && typeof t.exception === 'object' && clip(t.exception.text, 360) ? { title: clip(t.exception.title, 80), text: clip(t.exception.text, 360) } : null,
+        short_answers: clip(t?.short_answers, 100),
+        example: clip(t?.example, 220),
       }))
-      .filter((t) => t.name && (t.forms.affirmative || t.when_es)),
+      .filter((t) => t.name && (t.structures.length || t.when_es)),
     rules: arr(o?.rules)
       .slice(0, 5)
       .map((r) => ({
         title: clip(r?.title, 90),
-        rule_es: clip(r?.rule_es, 320),
-        contrast: arr(r?.contrast).slice(0, 2).map((c) => ({ wrong: clip(c?.wrong, 140), right: clip(c?.right, 140) })).filter((c) => c.right),
+        formula: clip(r?.formula || r?.rule_es, 200),
+        why_es: clip(r?.why_es || r?.rule_es, 360),
+        contrast: arr(r?.contrast).slice(0, 3).map((c) => ({ wrong: clip(c?.wrong, 140), right: clip(c?.right, 140) })).filter((c) => c.right),
       }))
-      .filter((r) => r.title && r.rule_es),
+      .filter((r) => r.title && (r.formula || r.why_es)),
     exercises: arr(o?.exercises)
       .slice(0, 3)
       .map((e) => ({ prompt: clip(e?.prompt, 160), answer: clip(e?.answer, 60), hint: clip(e?.hint, 80) }))
@@ -725,8 +736,8 @@ Return JSON: {"details": [{"i": 0, "rule": "", "explanation": "", "examples": ["
 ${goalLine(g)}
 TASK: write this learner's personal NOTEBOOK for the class they just did. Cover ONLY what the learner actually failed or could not say, using the data you receive. NO generic theory about things they did not fail. Include also the mistakes you can see in the learner turns that are missing from "faults". If there is no evidence for a section, return an empty array for it.
 Return:
-- "tenses": ONLY tenses, conjugations or auxiliaries in which they failed (max 4; e.g. Future, Past Simple, Present Simple, is/are, do/does, irregular verbs): {"name": "<tense or structure, English name>", "when_es": "<Spanish: when it is used, 1-2 short sentences>", "forms": {"affirmative": "<example with the verb they failed>", "negative": "<same verb>", "question": "<same verb>"}, "example": "<one natural sentence contrasting their mistake with the right form>"}.
-- "rules": prepositions, word order, false friends, calques or sentence structures they failed (max 5): {"title": "<Spanish, short>", "rule_es": "<simple practical rule, max 2 sentences; if they confused two things, say exactly when each option is used>", "contrast": [{"wrong": "<their real mistake or the typical wrong version>", "right": "<correct version>"}]} (1-2 contrasts each).
+- "tenses": ONLY tenses, conjugations or auxiliaries in which they failed (max 3; e.g. Past Simple, Present Simple, Future, conditionals, is/are, do/does, irregular verbs). Teach each as a mini-lesson: {"name": "<tense, English name>", "when_es": "<Spanish: when it is used and, if they mixed two tenses, when each one is used, 1-2 short sentences>", "structures": [{"kind": "Afirmativa", "formula": "<e.g. Sujeto + verbo en pasado>", "explain": "<Spanish, 1 sentence: the key idea>", "examples": ["<real sentence>", "<second one>"]}, {"kind": "Negativa", "formula": "<e.g. Sujeto + didn't + verbo en infinitivo>", "explain": "<Spanish: e.g. why the auxiliary already marks the tense so the verb stays in infinitive>", "examples": ["", ""]}, {"kind": "Interrogativa", "formula": "<e.g. Did + sujeto + verbo en infinitivo?>", "explain": "<Spanish>", "examples": ["", ""]}], "exception": {"title": "<e.g. Verbo To Be: was/were>", "text": "<Spanish: the important exception for this tense with a short example>"} or null if there is none, "short_answers": "<e.g. Yes, I did. / No, I didn't.>", "example": "<one sentence contrasting THEIR mistake with the right form>"}. Use the exact verb or structure they failed in the examples.
+- "rules": grammar, prepositions, word order, question order, false friends, calques or vocabulary they failed (NOT tenses, max 5): {"title": "<Spanish, short>", "formula": "<the Golden Rule or formula, e.g. Palabra interrogativa + auxiliar + sujeto + verbo>", "why_es": "<Spanish, 1-2 sentences: why a Spanish speaker makes this mistake (what Spanish does differently) and the key idea; if they confused two things, say when each is used>", "contrast": [{"wrong": "<their real mistake or the typical wrong version>", "right": "<native version>"}]} (2-3 contrasts each, the first one from their real mistake).
 - "exercises": exactly 3 short practice sentences with a gap built from THEIR exact mistakes: {"prompt": "<English sentence with ___ in place of the word or words they got wrong>", "answer": "<the missing word(s)>", "hint": "<Spanish, max 8 words>"}. Fewer only if they made fewer than 3 mistakes.
 - "fluency_tips": 2-4 concrete Spanish tips for speaking and fluency grounded ONLY in the data (seconds_before_speaking, words_per_minute, very short answers, hesitations or fillers visible in their words, Spanish calques). Empty array if the data shows nothing.
 ${exampleRule}
@@ -740,7 +751,7 @@ Return JSON: {"tenses": [], "rules": [], "exercises": [], "fluency_tips": []}`;
 
       const [main, notebookRaw, ...detailRes] = await Promise.all([
         askJsonSafe(env, { system: mainSystem, user: mainUser, maxTokens: 2600, temperature: 0.2 }),
-        askJsonSafe(env, { system: notebookSystem, user: notebookUser, maxTokens: 4200, temperature: 0.3 }),
+        askJsonSafe(env, { system: notebookSystem, user: notebookUser, maxTokens: 5600, temperature: 0.3 }),
         ...chunks.map((c) => askJsonSafe(env, { system: detailSystem, user: JSON.stringify({ mistakes: c }), maxTokens: 2200, temperature: 0.2 })),
       ]);
 

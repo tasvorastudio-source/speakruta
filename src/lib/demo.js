@@ -179,21 +179,33 @@ export const DEMO_EVAL = (() => {
       tenses: [
         {
           name: 'Past Simple',
-          when_es: 'Para acciones terminadas en un momento del pasado (last year, yesterday, two weeks ago).',
-          forms: { affirmative: 'I led / She made a list', negative: "I didn't lead / She didn't make a list", question: 'Did you lead the project?' },
-          example: 'Tú dijiste «I lead a project»; en pasado: «I led a project».',
+          when_es: 'Para acciones terminadas en un momento concreto del pasado (last year, yesterday, two weeks ago). Si la acción sigue o es un hábito actual, usa Present Simple.',
+          structures: [
+            { kind: 'Afirmativa', formula: 'Sujeto + verbo en pasado', explain: 'Los regulares añaden -ed; los irregulares cambian (lead -> led, have -> had, make -> made).', examples: ['I led a project last year.', 'She made a list every morning.'] },
+            { kind: 'Negativa', formula: "Sujeto + didn't + verbo en infinitivo", explain: "El auxiliar «didn't» ya marca el pasado, por eso el verbo vuelve al infinitivo (no «didn't led»).", examples: ["I didn't lead that project.", "We didn't have much time."] },
+            { kind: 'Interrogativa', formula: 'Did + sujeto + verbo en infinitivo?', explain: '«Did» lleva el pasado; el verbo principal queda en infinitivo.', examples: ['Did you lead the project?', 'Did she make a list?'] },
+          ],
+          exception: { title: 'Verbo To Be: was / were', text: "«To be» no usa «did»: afirmativa «I was / you were», negativa «I wasn't», pregunta «Was it good?»." },
+          short_answers: "Yes, I did. / No, I didn't.  (con To Be: Yes, it was. / No, it wasn't.)",
+          example: 'Tú dijiste «I lead a project» y «we have only two weeks»; en pasado: «I led a project» y «we only had two weeks».',
         },
         {
-          name: 'Present Simple (to be / agree)',
-          when_es: '«Agree» es un verbo normal: no se combina con «am/is/are».',
-          forms: { affirmative: 'I agree / She agrees', negative: "I don't agree / She doesn't agree", question: 'Do you agree?' },
+          name: 'Present Simple (agree / do-does)',
+          when_es: 'Para verbos normales en presente. «Agree» es un verbo, así que no lleva «am/is/are» delante.',
+          structures: [
+            { kind: 'Afirmativa', formula: 'Sujeto + verbo (+ s con he/she/it)', explain: 'Sin «am»: el verbo ya expresa la acción.', examples: ['I agree with you.', 'She agrees with the plan.'] },
+            { kind: 'Negativa', formula: "Sujeto + don't / doesn't + infinitivo", explain: "«Doesn't» lleva la -s de he/she/it; el verbo queda en infinitivo.", examples: ["I don't agree.", "He doesn't agree."] },
+            { kind: 'Interrogativa', formula: 'Do / Does + sujeto + infinitivo?', explain: 'Do con I/you/we/they; does con he/she/it.', examples: ['Do you agree?', 'Does she agree?'] },
+          ],
+          exception: null,
+          short_answers: "Yes, I do. / No, I don't.",
           example: 'Tú dijiste «I am agree»; correcto: «I agree».',
         },
       ],
       rules: [
-        { title: 'Orden en las preguntas', rule_es: 'En preguntas va: palabra interrogativa + auxiliar + sujeto + verbo.', contrast: [{ wrong: 'How many days I have?', right: 'How many days do I have?' }] },
-        { title: 'Superlativos y «in»', rule_es: 'Tras un superlativo con lugar o grupo se usa «in», no «of».', contrast: [{ wrong: 'the best team of the office', right: 'the best team in the office' }] },
-        { title: 'Primer condicional', rule_es: 'Después de «if» va presente simple; «will» solo en la otra parte de la frase.', contrast: [{ wrong: 'if I will work hard', right: 'if I work hard, I will...' }] },
+        { title: 'Orden en las preguntas', formula: 'Palabra interrogativa + auxiliar + sujeto + verbo', why_es: 'En español el sujeto puede quedarse donde está («¿Cuántos días tengo?»); en inglés el auxiliar (do/does/did) se coloca antes del sujeto.', contrast: [{ wrong: 'How many days I have?', right: 'How many days do I have?' }, { wrong: 'Where you live?', right: 'Where do you live?' }] },
+        { title: 'Superlativos y «in»', formula: 'the + superlativo + in + lugar o grupo', why_es: 'El español usa «de» («el mejor equipo de la oficina»), pero en inglés tras un superlativo con lugar o grupo se usa «in».', contrast: [{ wrong: 'the best team of the office', right: 'the best team in the office' }, { wrong: 'the biggest city of Spain', right: 'the biggest city in Spain' }] },
+        { title: 'Primer condicional', formula: 'If + presente simple, will + infinitivo', why_es: 'En español se usa presente en la condición con «si», pero al traducir se cuela «will»: en inglés «will» va solo en la parte del resultado.', contrast: [{ wrong: 'if I will work hard', right: 'if I work hard, I will...' }, { wrong: 'If it will rain, we stay', right: "If it rains, we'll stay" }] },
       ],
       exercises: [
         { prompt: 'Last year I ___ a project about new clients.', answer: 'led', hint: 'pasado de lead' },
