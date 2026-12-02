@@ -103,7 +103,7 @@ function cleanCorrection(c) {
   const said = clip(c.said, 160);
   const native = clip(c.native, 220);
   if (!said || !native || normText(said) === normText(native)) return null;
-  return { type: FAULT_TYPES.includes(c.type) ? c.type : 'grammar', said, native, why: clip(c.why, 160), es: clip(c.es, 140) };
+  return { type: FAULT_TYPES.includes(c.type) ? c.type : 'grammar', said, native, why: clip(c.why, 160), es: clip(c.es, 140), explain: clip(c.explain, 320) };
 }
 
 /** Todos los fallos de un turno (puede haber varios); se descartan los que no cambian nada. */
@@ -266,6 +266,10 @@ function cleanNotebook(o, vocab) {
         contrast: arr(r?.contrast).slice(0, 2).map((c) => ({ wrong: clip(c?.wrong, 140), right: clip(c?.right, 140) })).filter((c) => c.right),
       }))
       .filter((r) => r.title && r.rule_es),
+    exercises: arr(o?.exercises)
+      .slice(0, 3)
+      .map((e) => ({ prompt: clip(e?.prompt, 160), answer: clip(e?.answer, 60), hint: clip(e?.hint, 80) }))
+      .filter((e) => e.prompt.includes('___') && e.answer),
     fluency_tips: arr(o?.fluency_tips).map((x) => clip(x, 260)).filter(Boolean).slice(0, 4),
   };
 }
@@ -534,7 +538,7 @@ Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "dynamic": "", 
   // 4) Fase 2 · Conversación real y natural: reacciona distinto cada vez, corrige al vuelo y lo registra TODO
   chat_turn: {
     allowed: ['class'],
-    maxTokens: 1000,
+    maxTokens: 1500,
     temperature: 0.9,
     retryNote:
       'IMPORTANT: your previous attempt started or sounded like one of your earlier lines. Start with a completely different first word and a different structure, and use a fresh way of reassuring.',
@@ -600,7 +604,7 @@ ${
 }
 STEP 2 - if understood:
 - ZERO COMPLACENCY (strict): you are FORBIDDEN to ignore any grammar or tense mistake, even if the sentence is short and perfectly understandable. Whenever there is a mistake (verb tense, conjugation, preposition, article, missing subject, missing word, Spanish word or calque) you MUST point it out aloud in "en" and say how it sounds in natural native English, in a varied and natural way, BEFORE continuing the conversation, and you MUST log it in "faults". Only an answer with truly no mistakes gets no correction.
-- ERROR LOG (invisible to the learner and it must be COMPLETE): "faults" lists EVERY real mistake in learner_last_answer, not only the one you mention aloud: wrong tense or conjugation, missing subject or key word, wrong preposition or article, Spanish calque, Spanish word or expression. Each: {"type": "tense|connector|spanish_word|grammar|vocabulary", "said": "<their exact words containing the mistake>", "native": "<the corrected natural sentence>", "why": "<max 14 Spanish words>", "es": "<a short Spanish sentence expressing the same idea, usable as a quick reflex drill, e.g. Tengo 25 años>"}. Never invent mistakes: if the answer is fine (even if simple), "faults" is [].
+- ERROR LOG (invisible to the learner and it must be COMPLETE): "faults" lists EVERY real mistake in learner_last_answer, not only the one you mention aloud: wrong tense or conjugation, missing subject or key word, wrong preposition or article, Spanish calque, Spanish word or expression. Each: {"type": "tense|connector|spanish_word|grammar|vocabulary", "said": "<their exact words containing the mistake>", "native": "<the corrected natural sentence>", "why": "<max 14 Spanish words>", "explain": "<CONCRETE Spanish explanation, 1-2 sentences (max 40 words): say what the learner was talking about at that moment, quote their wrong words and the correct form, and give the reason or rule. Example: 'Cuando contabas lo que hiciste en tu proyecto dijiste «I make a list», pero al hablar de una acción ya terminada se usa el irregular «I made a list»'. NEVER vague like 'seguimos hablando del pasado'>", "es": "<a short Spanish sentence expressing the same idea, usable as a quick reflex drill, e.g. Tengo 25 años>"}. Never invent mistakes: if the answer is fine (even if simple), "faults" is [].
 - "spoken": the 0-based index in "faults" of the ONE mistake you recast aloud in "en" (the most important one). If "faults" is not empty it MUST NOT be null. Further micro-errors must still be in "faults".
 - "vocab": Spanish words or expressions they said instead of English, each {"es": "", "en": "<native English>"} (max 3; empty if none).
 - VOICE AND STYLE (very important: you must sound like a real person who is genuinely listening, never like a script or a questionnaire):
@@ -721,12 +725,12 @@ Return JSON: {"details": [{"i": 0, "rule": "", "explanation": "", "examples": ["
 ${goalLine(g)}
 TASK: write this learner's personal NOTEBOOK for the class they just did. Cover ONLY what the learner actually failed or could not say, using the data you receive. NO generic theory about things they did not fail. Include also the mistakes you can see in the learner turns that are missing from "faults". If there is no evidence for a section, return an empty array for it.
 Return:
-- "vocab": one item for each word or expression in "words_said_in_spanish_or_asked" (max 8): {"es": "<what they said or asked>", "en": "<native English>", "usage": "<Spanish, 1 sentence: how and when to use it>", "examples": ["<real sentence in context>", "<second one>"]}.
 - "tenses": ONLY tenses, conjugations or auxiliaries in which they failed (max 4; e.g. Future, Past Simple, Present Simple, is/are, do/does, irregular verbs): {"name": "<tense or structure, English name>", "when_es": "<Spanish: when it is used, 1-2 short sentences>", "forms": {"affirmative": "<example with the verb they failed>", "negative": "<same verb>", "question": "<same verb>"}, "example": "<one natural sentence contrasting their mistake with the right form>"}.
-- "rules": prepositions, word order, false friends, calques or sentence structures they failed (max 5): {"title": "<Spanish, short>", "rule_es": "<simple practical rule, max 2 sentences>", "contrast": [{"wrong": "<their real mistake or the typical wrong version>", "right": "<correct version>"}]} (1-2 contrasts each).
+- "rules": prepositions, word order, false friends, calques or sentence structures they failed (max 5): {"title": "<Spanish, short>", "rule_es": "<simple practical rule, max 2 sentences; if they confused two things, say exactly when each option is used>", "contrast": [{"wrong": "<their real mistake or the typical wrong version>", "right": "<correct version>"}]} (1-2 contrasts each).
+- "exercises": exactly 3 short practice sentences with a gap built from THEIR exact mistakes: {"prompt": "<English sentence with ___ in place of the word or words they got wrong>", "answer": "<the missing word(s)>", "hint": "<Spanish, max 8 words>"}. Fewer only if they made fewer than 3 mistakes.
 - "fluency_tips": 2-4 concrete Spanish tips for speaking and fluency grounded ONLY in the data (seconds_before_speaking, words_per_minute, very short answers, hesitations or fillers visible in their words, Spanish calques). Empty array if the data shows nothing.
 ${exampleRule}
-Return JSON: {"vocab": [], "tenses": [], "rules": [], "fluency_tips": []}`;
+Return JSON: {"tenses": [], "rules": [], "exercises": [], "fluency_tips": []}`;
       const notebookUser = JSON.stringify({
         faults: flat.slice(0, 40).map((f) => ({ type: f.type, said: f.said, native: f.native, why: f.why })),
         words_said_in_spanish_or_asked: vocab,

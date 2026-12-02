@@ -94,15 +94,6 @@ export default function ProPaywallCard({ onClose, routeLabel, nextSession, nextT
               </h2>
             </header>
 
-            {nextTitle && (
-              <div className="rounded-2xl border border-sun/50 bg-sun/10 p-4" data-testid="paywall-locked">
-                <p className="text-sm font-bold">
-                  🔒 Tu Sesión #{nextSession} ya está lista: {nextTitle}
-                </p>
-                <p className="mt-1 text-xs text-soft">Generada con los fallos que acabas de tener. Se desbloquea con el Plan Pro.</p>
-              </div>
-            )}
-
             <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4">
               <p className="font-display text-4xl font-extrabold text-gradient">{PRO_PRICE}</p>
               <p className="mt-1 text-sm">

@@ -9,7 +9,8 @@ export const DEMO = (() => {
   }
 })();
 
-const f = (type, said, native, why, es) => ({ type, said, native, why, es });
+// correct/note: mismos campos que devuelve el diagnóstico real (para la guía PDF); explain: explicación concreta con contexto
+const f = (type, said, native, why, es, explain = '') => ({ type, said, native, why, es, explain, correct: native, note: why });
 
 // ── Diagnóstico ──
 export const DEMO_DIAG_QUESTIONS = [
@@ -115,13 +116,13 @@ export function demoPlan(n = 1) {
 
 // ── Conversación de clase (8 turnos) ──
 export const DEMO_TURNS = [
-  { tutor: 'Welcome! Tell me about a project you led last year and what happened.', learner: 'Last year I lead a project about new clients and was very good.', faults: [f('tense', 'I lead a project', 'I led a project', 'Pasado irregular: lead -> led.', 'Lideré un proyecto'), f('grammar', 'and was very good', 'and it went very well', 'Falta el sujeto «it».', 'Y salió muy bien')] },
-  { tutor: 'That sounds great. How did your team feel about it?', learner: 'They were happy. Mi jefe said that we are the best team of the office.', faults: [f('spanish_word', 'Mi jefe', 'My boss', 'Palabra dicha en español.', 'Mi jefe dijo que éramos el mejor equipo'), f('vocabulary', 'the best team of the office', 'the best team in the office', 'Tras superlativo va «in».', 'El mejor equipo de la oficina')] },
-  { tutor: 'Wow, high praise. What was the hardest part?', learner: 'The deadline because we have only two weeks.', faults: [f('tense', 'we have only two weeks', 'we only had two weeks', 'Pasado: have -> had.', 'Solo teníamos dos semanas')] },
-  { tutor: 'Two weeks is tight! How did you manage the stress?', learner: 'I make a list every morning and I ask for help when I need it.', faults: [f('tense', 'I make a list', 'I made a list', 'Seguimos hablando del pasado.', 'Hacía una lista cada mañana')] },
-  { tutor: 'Now, imagine this job means moving to London next month. Would that be a problem?', learner: 'No problem, I am agree with moving.', faults: [f('grammar', 'I am agree', 'I agree', '«Agree» es un verbo, no lleva «am».', 'Estoy de acuerdo')] },
-  { tutor: 'Now ask me two questions about the company.', learner: 'What is the salary? And how many days of holidays I have?', faults: [f('grammar', 'how many days of holidays I have', 'how many days of holiday do I have', 'Orden de pregunta: auxiliar + sujeto.', '¿Cuántos días de vacaciones tengo?')] },
-  { tutor: 'The salary is competitive, and you get 25 days. Why should we choose you?', learner: 'Because I have much experience and I am very responsible person.', faults: [f('grammar', 'I have much experience', 'I have a lot of experience', '«Much» no se usa en afirmativas.', 'Tengo mucha experiencia'), f('grammar', 'very responsible person', 'a very responsible person', 'Falta el artículo «a».', 'Una persona muy responsable')] },
+  { tutor: 'Welcome! Tell me about a project you led last year and what happened.', learner: 'Last year I lead a project about new clients and was very good.', faults: [f('tense', 'I lead a project', 'I led a project', 'Pasado irregular: lead -> led.', 'Lideré un proyecto', "Cuando contabas el proyecto que lideraste el año pasado dijiste «I lead a project», pero al hablar de una acción ya terminada se usa el irregular «I led a project»."), f('grammar', 'and was very good', 'and it went very well', 'Falta el sujeto «it».', 'Y salió muy bien', "Al valorar cómo salió el proyecto dijiste «and was very good»: en inglés la frase necesita sujeto, así que se dice «and it went very well».")] },
+  { tutor: 'That sounds great. How did your team feel about it?', learner: 'They were happy. Mi jefe said that we are the best team of the office.', faults: [f('spanish_word', 'Mi jefe', 'My boss', 'Palabra dicha en español.', 'Mi jefe dijo que éramos el mejor equipo', "Al hablar de cómo se sintió tu equipo soltaste «Mi jefe» en español; en inglés es «my boss»."), f('vocabulary', 'the best team of the office', 'the best team in the office', 'Tras superlativo va «in».', 'El mejor equipo de la oficina', "Al presumir de tu equipo dijiste «the best team of the office»; tras un superlativo con lugar se usa «in»: «the best team in the office».")] },
+  { tutor: 'Wow, high praise. What was the hardest part?', learner: 'The deadline because we have only two weeks.', faults: [f('tense', 'we have only two weeks', 'we only had two weeks', 'Pasado: have -> had.', 'Solo teníamos dos semanas', "Cuando explicabas lo más difícil del proyecto dijiste «we have only two weeks», pero era algo ya pasado: «we only had two weeks».")] },
+  { tutor: 'Two weeks is tight! How did you manage the stress?', learner: 'I make a list every morning and I ask for help when I need it.', faults: [f('tense', 'I make a list', 'I made a list', 'Seguimos hablando del pasado.', 'Hacía una lista cada mañana', "Cuando contabas cómo manejabas el estrés en tu anterior proyecto dijiste «I make a list», pero al hablar de una acción ya terminada se usa el irregular «I made a list».")] },
+  { tutor: 'Now, imagine this job means moving to London next month. Would that be a problem?', learner: 'No problem, I am agree with moving.', faults: [f('grammar', 'I am agree', 'I agree', '«Agree» es un verbo, no lleva «am».', 'Estoy de acuerdo', "Al responder si te mudarías a Londres dijiste «I am agree»: «agree» ya es un verbo, así que se dice «I agree» sin «am».")] },
+  { tutor: 'Now ask me two questions about the company.', learner: 'What is the salary? And how many days of holidays I have?', faults: [f('grammar', 'how many days of holidays I have', 'how many days of holiday do I have', 'Orden de pregunta: auxiliar + sujeto.', '¿Cuántos días de vacaciones tengo?', "En tu pregunta sobre las vacaciones el orden fue de afirmación; en preguntas va auxiliar + sujeto: «how many days of holiday do I have».")] },
+  { tutor: 'The salary is competitive, and you get 25 days. Why should we choose you?', learner: 'Because I have much experience and I am very responsible person.', faults: [f('grammar', 'I have much experience', 'I have a lot of experience', '«Much» no se usa en afirmativas.', 'Tengo mucha experiencia', "Al explicar por qué deberían elegirte dijiste «I have much experience»; en afirmativas se usa «a lot of»: «I have a lot of experience»."), f('grammar', 'very responsible person', 'a very responsible person', 'Falta el artículo «a».', 'Una persona muy responsable', "Al describirte dijiste «very responsible person»: con un singular contable hace falta artículo, «a very responsible person».")] },
   { tutor: 'Great answer. Where do you see yourself in five years?', learner: 'In five years I would like to be a manager, and I will work hard to get there.', faults: [] },
 ].map((t, i) => ({
   ...t,
@@ -194,6 +195,11 @@ export const DEMO_EVAL = (() => {
         { title: 'Superlativos y «in»', rule_es: 'Tras un superlativo con lugar o grupo se usa «in», no «of».', contrast: [{ wrong: 'the best team of the office', right: 'the best team in the office' }] },
         { title: 'Primer condicional', rule_es: 'Después de «if» va presente simple; «will» solo en la otra parte de la frase.', contrast: [{ wrong: 'if I will work hard', right: 'if I work hard, I will...' }] },
       ],
+      exercises: [
+        { prompt: 'Last year I ___ a project about new clients.', answer: 'led', hint: 'pasado de lead' },
+        { prompt: 'I ___ with moving to London.', answer: 'agree', hint: 'sin «am»' },
+        { prompt: 'How many days of holiday ___ I have?', answer: 'do', hint: 'auxiliar en preguntas' },
+      ],
       fluency_tips: [
         'Respondiste casi sin pausas (1-3 s): mantén ese ritmo y haz una micro-pausa antes de conjugar el verbo en pasado.',
         'Tu mayor calco es soltar palabras en español («mi jefe», «oficina»): ten a mano una palabra comodín como «the person I work for».',
@@ -209,6 +215,53 @@ export const DEMO_EVAL = (() => {
     ],
   };
 })();
+
+// ── Dudas escritas («¿cómo se dice…?»): respuesta coherente con lo que se escribió, sin llamar a la IA ──
+const DICT = {
+  casa: ['house', 'I live in a small house near the beach.', 'Vivo en una casa pequeña cerca de la playa.', 'Para el lugar donde vives también se usa «home».'],
+  perro: ['dog', 'My dog sleeps in the living room.', 'Mi perro duerme en el salón.', ''],
+  gato: ['cat', 'We have a cat called Luna.', 'Tenemos un gato llamado Luna.', ''],
+  coche: ['car', 'I go to work by car.', 'Voy al trabajo en coche.', ''],
+  trabajo: ['job / work', 'I love my job, but I have a lot of work today.', 'Me encanta mi trabajo, pero hoy tengo mucho trabajo.', '«Job» es el empleo (contable); «work» es la tarea o el trabajo en general.'],
+  jefe: ['boss', 'My boss is very supportive.', 'Mi jefe me apoya mucho.', ''],
+  oficina: ['office', 'I get to the office at eight.', 'Llego a la oficina a las ocho.', ''],
+  reunion: ['meeting', 'I have a meeting at ten.', 'Tengo una reunión a las diez.', ''],
+  sueldo: ['salary', 'I would like to discuss the salary.', 'Me gustaría hablar del sueldo.', ''],
+  vacaciones: ['holiday / vacation', 'I am going on holiday next week.', 'Me voy de vacaciones la semana que viene.', '«Holiday» en inglés británico, «vacation» en americano.'],
+  viaje: ['trip', 'The trip to London was amazing.', 'El viaje a Londres fue increíble.', ''],
+  billete: ['ticket', 'I need to buy a train ticket.', 'Necesito comprar un billete de tren.', ''],
+  hotel: ['hotel', 'We stayed in a small hotel.', 'Nos alojamos en un hotel pequeño.', ''],
+  comida: ['food / meal', 'The food was delicious.', 'La comida estaba deliciosa.', ''],
+  amigo: ['friend', 'My best friend lives in Madrid.', 'Mi mejor amigo vive en Madrid.', ''],
+  familia: ['family', 'My family is very close.', 'Mi familia es muy unida.', ''],
+  dinero: ['money', 'I do not have much money.', 'No tengo mucho dinero.', ''],
+  tiempo: ['time / weather', 'I do not have time. The weather is nice.', 'No tengo tiempo. Hace buen tiempo.', 'Según el contexto: «time» (tiempo libre) o «weather» (clima).'],
+  entrevista: ['interview', 'I have a job interview tomorrow.', 'Mañana tengo una entrevista de trabajo.', ''],
+  empresa: ['company', 'I work for a big company.', 'Trabajo para una empresa grande.', ''],
+  ayer: ['yesterday', 'Yesterday I went to the gym.', 'Ayer fui al gimnasio.', ''],
+  manana: ['tomorrow / morning', 'See you tomorrow morning.', 'Nos vemos mañana por la mañana.', '«Tomorrow» = el día siguiente; «morning» = la mañana.'],
+};
+const unaccent = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function demoHelp(question = '') {
+  const clean = unaccent(question).replace(/[¿?¡!.,]/g, ' ').replace(/\b(como|se|dice|decir|en|ingles|english|que|significa|la|el|los|las|un|una|palabra|expresion|quiero)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const key = clean.split(' ').find((w) => DICT[w]);
+  if (key) {
+    const [en, example, exampleEs, note] = DICT[key];
+    return {
+      answer_es: `«${key}» en inglés se dice «${en}».${note ? ` ${note}` : ''}`,
+      phrases: [{ en: example, es: exampleEs }],
+      vocab: [{ es: key, en: en.split(' / ')[0] }],
+      back_es: 'Ahora úsala tú en tu respuesta.',
+    };
+  }
+  const shown = clean || String(question).trim() || 'eso';
+  return {
+    answer_es: `Sobre «${shown}»: si no sabes la palabra exacta, rodea la idea con palabras sencillas y sigue hablando.`,
+    phrases: [{ en: "I don't know the exact word, but it is something like...", es: 'No sé la palabra exacta, pero es algo como...' }],
+    vocab: [],
+    back_es: 'Prueba a decirlo con otras palabras.',
+  };
+}
 
 // ── Respuestas simuladas del tutor (sustituyen a /api/tutor) ──
 const delay = (ms = 250) => new Promise((r) => setTimeout(r, ms));
@@ -247,12 +300,7 @@ export async function demoTutor(action, payload = {}) {
     case 'lesson_eval':
       return DEMO_EVAL;
     case 'help_question':
-      return {
-        answer_es: 'Puedes decirlo así: es una expresión muy común en entrevistas.',
-        phrases: [{ en: 'I would like to ask about the salary range.', es: 'Me gustaría preguntar por el rango salarial.' }],
-        vocab: [],
-        back_es: 'Ahora dilo tú en voz alta.',
-      };
+      return demoHelp(payload.question);
     default:
       return {};
   }

@@ -53,14 +53,18 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
   const [attempt, setAttempt] = useState(0);
   const [closing, setClosing] = useState(null);
   const [breakInfo, setBreakInfo] = useState(() => (demoStart === 'break' ? { faults: topFaults(DEMO_TURNS.slice(0, BLOCK)), next: DEMO_CHAT_LINES[BLOCK - 1] } : null)); // respiro entre bloques {faults, next}
-  const breakStart = useRef(0);
-  const [remaining, setRemaining] = useState(MAX_MS);
-  const startRef = useRef(Date.now());
+  const breakStart = useRef(demoStart === 'break' ? Date.now() : 0); // !=0 = reloj congelado (respiro)
+  const turnClock = useRef(demoStart ? 4 * 60 * 1000 : 0); // ms de clase transcurridos cuando empezó el turno actual
+  const [remaining, setRemaining] = useState(demoStart ? MAX_MS - 4 * 60 * 1000 : MAX_MS);
+  const startRef = useRef(Date.now() - (demoStart ? 4 * 60 * 1000 : 0));
   const retryRef = useRef(null);
   const extraVocab = useRef([]); // palabras que preguntó en sus dudas escritas
 
   useEffect(() => {
-    const id = setInterval(() => setRemaining(Math.max(0, MAX_MS - (Date.now() - startRef.current))), 1000);
+    const id = setInterval(() => {
+      if (breakStart.current) return; // reloj congelado durante el respiro visual
+      setRemaining(Math.max(0, MAX_MS - (Date.now() - startRef.current)));
+    }, 1000);
     return () => clearInterval(id);
   }, []);
 
@@ -103,11 +107,12 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
       }
       if (history.length + 1 === BLOCK) {
         // Respiro visual (coste 0 €): los fallos clave del Bloque 1 antes de abrir el Bloque 2
-        breakStart.current = Date.now();
+        breakStart.current = Date.now(); // congela el reloj
         setBreakInfo({ faults: topFaults([...history, accepted]), next: { en: r.en, es: r.es } });
         setLoading(false);
         return;
       }
+      turnClock.current = Date.now() - startRef.current; // el nuevo turno empieza en este segundo del reloj
       setBase({ en: r.en, es: r.es });
       setSay({ en: r.en, es: r.es, clarify: false });
       setAttempt((a) => a + 1);
@@ -124,8 +129,17 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
     request({ pending: { tutor: base.en, a, help, signals: meta }, turnNumber, final }, turns);
   };
 
+  // «Me interrumpieron»: el reloj vuelve al segundo exacto en que empezó este turno (sin botón de pausa)
+  const restartTurn = () => {
+    startRef.current = Date.now() - turnClock.current;
+    setRemaining(Math.max(0, MAX_MS - turnClock.current));
+  };
+
   const continueToBlock2 = () => {
     startRef.current += Date.now() - breakStart.current; // el respiro no gasta tiempo de clase
+    breakStart.current = 0;
+    turnClock.current = Date.now() - startRef.current;
+    setRemaining(Math.max(0, MAX_MS - turnClock.current));
     const next = breakInfo.next;
     setBreakInfo(null);
     setBase(next);
@@ -199,6 +213,7 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
               ) : null
             }
             onAnswer={answer}
+            onRestart={restartTurn}
             demoAnswer={DEMO_TURNS[turns.length]?.learner}
             onMicBlocked={onMicBlocked}
             resumeKey={micEpoch}

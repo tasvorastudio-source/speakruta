@@ -486,7 +486,7 @@ export default function App() {
     const second = target === 'session2';
     const n = second ? 2 : 1;
     const p = demoPlan(n);
-    sessionCtx.current = { past: second ? [{ n: 1, title: demoPlan(1).title, score: 1, total: 8, weak_points: DEMO_EVAL.weak_points, next_focus: DEMO_EVAL.next_focus }] : [], profile: baseProfile(a) };
+    sessionCtx.current = { past: second ? [{ n: 1, title: demoPlan(1).title, score: 1, total: 8, weak_points: DEMO_EVAL.weak_points, next_focus: DEMO_EVAL.next_focus }] : [], profile: second ? { faults: DEMO_EVAL.faults.slice(0, 10), vocab: DEMO_EVAL.vocab } : baseProfile(a) };
     nextPlanRef.current = null;
     setNextPlan(null);
     setSessionNumber(n);

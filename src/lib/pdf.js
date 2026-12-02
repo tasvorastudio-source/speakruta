@@ -272,9 +272,26 @@ export async function downloadStudyGuide(plan, sessionNumber, profile = {}) {
     );
   }
 
-  const faults = (profile.faults || []).filter((f) => f.said || f.correct);
+  // Fallos a vigilar: siempre con «dijiste», forma nativa y regla completas (nunca columnas vacías)
+  const DEFAULT_RULE = {
+    tense: 'Usa el tiempo verbal que corresponde al momento de la acción.',
+    grammar: 'Revisa el orden y las palabras que exige esta estructura.',
+    connector: 'Enlaza tus ideas con un conector para sonar más natural.',
+    spanish_word: 'Di la palabra en inglés; si no la sabes, rodea la idea con palabras sencillas.',
+    vocabulary: 'Usa la palabra o preposición que un nativo elegiría aquí.',
+    fluency: 'Mantén el ritmo y acaba las frases.',
+    comprehension: 'Pide que repitan o reformula lo que entendiste.',
+  };
+  const faults = (profile.faults || [])
+    .map((f) => ({
+      type: f.type,
+      said: f.said || (f.type === 'connector' ? '(no usaste ningún conector)' : ''),
+      native: f.correct || f.native || '',
+      rule: f.note || f.why || f.explanation || DEFAULT_RULE[f.type] || DEFAULT_RULE.grammar,
+    }))
+    .filter((f) => f.said && f.native);
   if (faults.length) {
-    b.h2('5. Fallos reales que vamos a corregir');
+    b.h2(sessionNumber > 1 ? '5. Puntos a reforzar hoy (detectados en tu sesión anterior)' : '5. Puntos a vigilar hoy (detectados en tu diagnóstico inicial)');
     b.table(
       [
         { label: 'Tipo', w: 0.2 },
@@ -282,7 +299,7 @@ export async function downloadStudyGuide(plan, sessionNumber, profile = {}) {
         { label: 'Cómo lo dice un nativo', w: 0.3 },
         { label: 'Regla', w: 0.22 },
       ],
-      faults.slice(0, 10).map((f) => [{ t: TYPE_LABEL[f.type] || 'Gramática', bold: true }, { t: f.said || '(falta algo)', color: BERRY }, { t: f.correct || '-', bold: true }, f.note || '-']),
+      faults.slice(0, 10).map((f) => [{ t: TYPE_LABEL[f.type] || 'Gramática', bold: true }, { t: f.said, color: BERRY }, { t: f.native, bold: true }, f.rule]),
     );
   }
 
@@ -300,159 +317,98 @@ export async function downloadStudyGuide(plan, sessionNumber, profile = {}) {
   b.finish(`SpeakRuta-Guia-Sesion-${sessionNumber}.pdf`);
 }
 
-// Convierte la frase nativa en un ejercicio de huecos (tapa la palabra más larga)
-function gapFill(sentence) {
-  const parts = sentence.split(' ');
+// Huecos de práctica si la IA no los dio: se tapa la palabra más larga de la forma nativa
+function gapExercise(sentence) {
+  const parts = String(sentence).split(' ');
   let idx = 0;
   parts.forEach((w, i) => {
     if (w.replace(/\W/g, '').length > parts[idx].replace(/\W/g, '').length) idx = i;
   });
-  parts[idx] = '_'.repeat(Math.max(6, parts[idx].length));
-  return parts.join(' ');
+  const answer = parts[idx].replace(/[^\w'-]/g, '');
+  parts[idx] = parts[idx].replace(answer, '___');
+  return { prompt: parts.join(' '), answer, hint: '' };
 }
 
-/** PDF 2: informe final con TODOS los fallos: dijiste → nativo → por qué (regla) → 2 ejemplos ampliados. */
+/** PDF 2 · Apuntes de la clase, limpios y sin relleno: 1) fallos corregidos, 2) palabras en español (si hay), 3) apuntes personalizados con 3 ejercicios, 4) consejos de fluidez. */
 export async function downloadMistakesPdf(plan, evaluation, analysis, sessionNumber) {
-  const b = await createBuilder(`Sesión #${sessionNumber} · Informe de fallos`);
+  const b = await createBuilder(`Sesión #${sessionNumber} · Tus apuntes`);
   const faults = evaluation.faults || [];
+  const nb = evaluation.notebook || {};
+  let n = 0;
 
-  b.h1('Tu informe de fallos');
+  b.h1('Tus apuntes de la clase');
   if (goalLabel()) b.text(`Objetivo: ${goalLabel()}`, { size: 9.5, bold: true, color: BRAND, gap: 0.5 });
-  b.text(`${plan.title} · Frases sin fallos: ${evaluation.score}/${evaluation.total}. ${evaluation.message}`, { color: SOFT, gap: 2 });
+  b.text(`${plan.title}. ${evaluation.message || ''}`, { color: SOFT, gap: 2 });
 
-  // Resumen por tipo de fallo
+  // 1. Tus fallos corregidos: una sola tabla con TODOS los errores de la clase
+  b.h2(`${++n}. Tus fallos corregidos`);
   if (faults.length) {
-    const counts = {};
-    faults.forEach((f) => {
-      counts[f.type] = (counts[f.type] || 0) + 1;
-    });
-    b.h2(`Resumen: ${faults.length} ${faults.length === 1 ? 'fallo detectado' : 'fallos detectados'}`);
     b.table(
       [
-        { label: 'Tipo de fallo', w: 0.7 },
-        { label: 'Veces', w: 0.3 },
+        { label: 'Lo que dijiste', w: 0.5 },
+        { label: 'Cómo lo dice un nativo', w: 0.5 },
       ],
-      Object.entries(counts).map(([t, n]) => [{ t: TYPE_LABEL[t] || 'Gramática', bold: true, color: TYPE_COLOR[t] || BRAND }, String(n)]),
+      faults.map((f) => [{ t: f.said || '(falta una palabra clave)', color: BERRY }, { t: f.native || f.correct, bold: true, color: MINT }]),
     );
   } else {
-    b.box('No se detectó ningún fallo en esta conversación. ¡Muy bien! Tu próxima sesión subirá la exigencia.', { fill: [236, 252, 247], stroke: MINT });
+    b.box('No se detectó ningún fallo en esta clase. ¡Muy bien! La próxima sesión subirá la exigencia.', { fill: [236, 252, 247], stroke: MINT });
   }
 
-  if (evaluation.weak_points?.length) b.box(`Tus puntos débiles de hoy: ${evaluation.weak_points.join('; ')}.`, { fill: [255, 249, 236], stroke: SUN });
-  if (evaluation.next_focus) b.text(`Tu próxima sesión trabajará: ${evaluation.next_focus}`, { bold: true, gap: 2 });
-
-  // Un bloque por fallo, con regla y 2 ejemplos ampliados
-  if (faults.length) {
-    b.h2('Todos tus fallos, uno a uno');
-    faults.forEach((f, i) => {
-      b.card({
-        title: `${i + 1}. ${TYPE_LABEL[f.type] || 'Gramática'}${f.rule ? ` · ${f.rule}` : ''}`,
-        color: TYPE_COLOR[f.type] || BRAND,
-        rows: [
-          { label: 'Lo que dijiste', text: f.said || '(falta una palabra clave)', color: BERRY, bold: true },
-          { label: 'Cómo lo dice un nativo', text: f.native || f.correct, color: MINT, bold: true },
-          { label: 'Por qué', text: f.explanation || f.why || f.note },
-        ],
-        bulletsTitle: 'Dos ejemplos más para fijarlo:',
-        bullets: f.examples || [],
-      });
-    });
-  }
-
-  // ── Cuaderno de apuntes: SOLO lo que falló o no supo decir ──
-  const nb = evaluation.notebook;
-  if (nb?.vocab?.length || nb?.tenses?.length || nb?.rules?.length || nb?.fluency_tips?.length) {
-    b.h2('Tu cuaderno de apuntes (solo lo que fallaste hoy)');
-  }
-  if (nb?.vocab?.length) {
-    b.h2('Vocabulario y expresiones recuperadas');
-    nb.vocab.forEach((v) =>
-      b.card({
-        title: `${v.es}  ->  ${v.en}`,
-        color: MINT,
-        rows: [{ label: 'Cómo usarla', text: v.usage }],
-        bulletsTitle: 'Dos frases reales:',
-        bullets: v.examples || [],
-      }),
-    );
-  }
-  if (nb?.tenses?.length) {
-    b.h2('Tiempos verbales en los que fallaste');
-    nb.tenses.forEach((t) => {
-      b.text(t.name, { bold: true, color: BERRY, gap: 0.5 });
-      if (t.when_es) b.text(`Cuándo se usa: ${t.when_es}`, { size: 9.5, gap: 1 });
-      b.table(
-        [
-          { label: 'Forma', w: 0.25 },
-          { label: 'Ejemplo', w: 0.75 },
-        ],
-        [
-          [{ t: 'Afirmativa', bold: true }, t.forms.affirmative],
-          [{ t: 'Negativa', bold: true }, t.forms.negative],
-          [{ t: 'Pregunta', bold: true }, t.forms.question],
-        ].filter((r) => r[1]),
-      );
-      if (t.example) b.text(`Contraste: ${t.example}`, { size: 9.5, color: SOFT, gap: 2 });
-    });
-  }
-  if (nb?.rules?.length) {
-    b.h2('Reglas prácticas de lo que fallaste');
-    nb.rules.forEach((r) =>
-      b.card({
-        title: r.title,
-        color: BRAND,
-        rows: [{ label: 'Regla', text: r.rule_es }],
-        bulletsTitle: 'Contraste:',
-        bullets: (r.contrast || []).map((c) => (c.wrong ? `${c.wrong}  ->  ${c.right}` : c.right)),
-      }),
-    );
-  }
-  if (nb?.fluency_tips?.length) {
-    b.h2('Consejos de expresión oral y fluidez');
-    nb.fluency_tips.forEach((tip) => b.text(`- ${tip}`, { gap: 1 }));
-  }
-
-  const nbEs = new Set((nb?.vocab || []).map((v) => v.es.toLowerCase()));
-  const vocab = [...(evaluation.vocab || []), ...(analysis?.vocab || [])]
-    .filter((v, i, a) => a.findIndex((x) => x.es === v.es) === i)
-    .filter((v) => !nbEs.has(String(v.es).toLowerCase()));
+  // 2. Palabras dichas en español: solo si hubo alguna
+  const vocab = (evaluation.vocab || []).filter((v, i, a) => v?.es && v?.en && a.findIndex((x) => x.es.toLowerCase() === v.es.toLowerCase()) === i);
   if (vocab.length) {
-    b.h2('Palabras que dijiste en español');
+    b.h2(`${++n}. Palabras que dijiste en español`);
     b.table(
       [
-        { label: 'Dijiste', w: 0.4 },
-        { label: 'En inglés se dice', w: 0.6 },
+        { label: 'Dijiste en español', w: 0.5 },
+        { label: 'Cómo se dice en inglés', w: 0.5 },
       ],
-      vocab.map((v) => [{ t: v.es, color: BERRY, bold: true }, { t: v.en, bold: true }]),
+      vocab.map((v) => [{ t: v.es, color: BERRY }, { t: v.en, bold: true, color: MINT }]),
     );
   }
 
-  if (evaluation.blitz?.length) {
-    b.h2('Ronda relámpago: tus reflejos');
-    b.table(
-      [
-        { label: 'Idea en español', w: 0.34 },
-        { label: 'Cómo lo dice un nativo', w: 0.46 },
-        { label: 'Tú', w: 0.2 },
-      ],
-      evaluation.blitz.map((x) => [x.es, { t: x.native, bold: true }, { t: x.ok ? 'Bien' : 'A repasar', color: x.ok ? MINT : BERRY, bold: true }]),
-    );
+  // 3. Apuntes personalizados: tiempos verbales + reglas de lo que falló, con tabla y 3 ejercicios
+  const tenses = nb.tenses || [];
+  const rules = nb.rules || [];
+  const exercises = (nb.exercises?.length ? nb.exercises : faults.slice(0, 3).map((f) => gapExercise(f.native || f.correct || ''))).filter((e) => e.prompt?.includes('___')).slice(0, 3);
+  if (tenses.length || rules.length || exercises.length) {
+    b.h2(`${++n}. Tus apuntes personalizados (solo de lo que fallaste hoy)`);
+    tenses.forEach((t) => {
+      b.text(t.name, { bold: true, color: BERRY, gap: 0.5 });
+      if (t.when_es) b.text(t.when_es, { size: 9.5, gap: 1 });
+      const rows = [
+        [{ t: 'Afirmativa', bold: true }, t.forms.affirmative],
+        [{ t: 'Negativa', bold: true }, t.forms.negative],
+        [{ t: 'Pregunta', bold: true }, t.forms.question],
+      ].filter((r) => r[1]);
+      if (rows.length)
+        b.table(
+          [
+            { label: 'Forma', w: 0.22 },
+            { label: 'Ejemplo', w: 0.78 },
+          ],
+          rows,
+        );
+      if (t.example) b.text(`Tu caso: ${t.example}`, { size: 9.5, color: SOFT, gap: 2 });
+    });
+    rules.forEach((r) => {
+      b.text(r.title, { bold: true, color: BRAND, gap: 0.5 });
+      b.text(r.rule_es, { size: 9.5, gap: 1 });
+      (r.contrast || []).forEach((c) => b.text(c.wrong ? `${c.wrong}  ->  ${c.right}` : c.right, { size: 9.5, bold: true, gap: 0.5 }));
+      b.y += 1.5;
+    });
+    if (exercises.length) {
+      b.text('Practica: completa los huecos', { bold: true, color: BRAND, gap: 1 });
+      exercises.forEach((e, i) => b.text(`${i + 1}. ${e.prompt}${e.hint ? `  (${e.hint})` : ''}`, { gap: 0.8 }));
+      b.text(`Soluciones: ${exercises.map((e, i) => `${i + 1}) ${e.answer}`).join('   ')}`, { size: 8.5, color: SOFT, gap: 2 });
+    }
   }
 
-  b.h2('Practica ahora');
-  const drills = (faults.length ? faults : []).slice(0, 6);
-  drills.forEach((f) => {
-    b.need(26);
-    b.text(f.native || f.correct, { bold: true, gap: 0.5 });
-    b.text('Repite en voz alta 3 veces:', { size: 9.5, color: SOFT, gap: 0 });
-    b.checkboxes(3, b.M + 52, b.y - 4);
-    b.text(`Completa: ${gapFill(f.native || f.correct)}`, { gap: 0 });
-    b.ruledLines(1);
-    b.y += 2;
-  });
-
-  b.h2('Reto final');
-  b.text('Escribe 3 frases tuyas usando las formas correctas de arriba y dilas en voz alta:', { gap: 0 });
-  b.ruledLines(3);
+  // 4. Consejos de expresión oral y fluidez: siempre al final
+  const tips = nb.fluency_tips?.length
+    ? nb.fluency_tips
+    : ['Empieza cada frase con sujeto + verbo (I / it / we) y haz una micro-pausa antes de conjugar el verbo.', 'Si te quedas en blanco, rodea la idea con palabras sencillas en inglés en vez de pararte.'];
+  b.h2(`${++n}. Consejos de expresión oral y fluidez`);
+  tips.forEach((tip) => b.text(`- ${tip}`, { gap: 1 }));
   b.finish(`SpeakRuta-Fallos-Sesion-${sessionNumber}.pdf`);
 }

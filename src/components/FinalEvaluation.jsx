@@ -153,25 +153,11 @@ export default function FinalEvaluation({ evaluation, sessionNumber, locked, nex
         </button>
       </div>
 
-      {/* Bucle abierto: el título REAL de la Sesión #2, generada con los fallos que acabas de tener */}
       {nextPlan?.state === 'loading' && (
         <div className="card">
           <ThinkingBubble label={`Preparando tu Sesión #${nextN} con los fallos que acabas de tener…`} />
         </div>
       )}
-      {nextPlan?.state === 'ready' && (
-        <div className="card space-y-2 border-sun/50 bg-sun/10 animate-pop" data-testid="locked-next">
-          <p className="chip !bg-sun/25 !text-[#a06a00] dark:!text-sun">{locked ? '🔒 Bloqueada' : 'Lista'}</p>
-          <h4 className="text-lg font-bold leading-snug">
-            {locked ? '🔒 ' : ''}Tu Sesión #{nextN} ya está lista: {nextPlan.plan.title}
-          </h4>
-          <p className="text-sm text-soft">
-            Generada con los fallos que acabas de tener en esta sesión
-            {weak?.length ? ` (${weak.join(', ')})` : ''}.
-          </p>
-        </div>
-      )}
-
       <div className="card space-y-3 border-primary/30 bg-primary/5">
         <p className="chip">Tu ruta sigue</p>
         <h4 className="text-lg font-bold">Sesión #{nextN} · Adaptada a tus fallos</h4>

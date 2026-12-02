@@ -15,7 +15,7 @@ export function topFaults(turns, max = 3) {
       const key = String(f?.native || '').toLowerCase();
       if (!f?.native || seen.has(key)) return;
       seen.add(key);
-      all.push({ ...f, order: ti * 10 + fi });
+      all.push({ ...f, context: t.learner, order: ti * 10 + fi });
     });
   });
   return all.sort((a, b) => (PRIORITY[a.type] ?? 9) - (PRIORITY[b.type] ?? 9) || a.order - b.order).slice(0, max);
@@ -44,8 +44,10 @@ export default function BlockBreak({ faults, onContinue }) {
       {faults.map((f, i) => (
         <article key={i} className="space-y-1.5 rounded-2xl border border-line bg-bg p-4 text-sm" data-testid="break-fault">
           <p>
-            <span className="block text-xs font-bold uppercase text-soft">Dijiste</span>
-            <span className="text-berry">«{f.said}»</span>
+            <span className="block text-xs font-bold uppercase text-soft">Lo que dijiste</span>
+            <span className="text-soft">{f.context && f.context !== f.said ? `«${f.context}»` : ''}</span>
+            {f.context && f.context !== f.said ? <br /> : null}
+            <span className="font-semibold text-berry">Fallo: «{f.said}»</span>
           </p>
           <p>
             <span className="block text-xs font-bold uppercase text-soft">Un nativo lo dice así</span>
@@ -59,10 +61,10 @@ export default function BlockBreak({ faults, onContinue }) {
               <Speaker width={14} height={14} /> 🔊
             </button>
           </p>
-          {f.why && (
+          {(f.explain || f.why) && (
             <p className="text-soft">
-              <span className="font-semibold">Por qué: </span>
-              {f.why}
+              <span className="font-semibold">Qué pasó: </span>
+              {f.explain || f.why}
             </p>
           )}
         </article>

@@ -216,14 +216,18 @@ export default function useVoiceTurn({ text, onSubmit }) {
     finishNow: () => recRef.current?.finishNow(),
     /** Enlace "Me interrumpieron": descarta lo grabado y vuelve a escuchar desde cero */
     restartTurn: async () => {
-      const my = ++genRef.current;
+      // Descarta lo grabado y vuelve a reproducir la pregunta actual (blob en caché: sin coste) para escuchar desde cero
+      genRef.current += 1;
       abortRec();
       engine.stopSpeech();
       cancelBrowserSpeech();
       emptyRef.current = 0;
       pendingAudioRef.current = null;
+      interruptedRef.current = false;
+      setError('');
+      setHeard('');
       await sleep(150);
-      if (my === genRef.current && aliveRef.current) await listen(my);
+      if (aliveRef.current) await speakTutor();
     },
     retry: () => {
       if (pendingAudioRef.current) {

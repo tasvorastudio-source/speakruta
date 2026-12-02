@@ -21,7 +21,7 @@ const STATUS = {
  * se envía tras una pausa de 1,8 s. Sin cuadro de texto. Solo hay dos rescates discretos:
  * "Ya terminé" (por si hay ruido) y "Me interrumpieron (reiniciar turno)".
  */
-export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, onAnswer, onMicBlocked, resumeKey, onVocab, demoAnswer }) {
+export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, onAnswer, onMicBlocked, resumeKey, onVocab, demoAnswer, onRestart }) {
   const [help, setHelp] = useState(false);
   const [needsTap, setNeedsTap] = useState(false);
   const helpRef = useRef(false);
@@ -149,10 +149,13 @@ export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, o
               Ya terminé
             </button>
           )}
-          {(v.phase === 'listening' || v.phase === 'idle') && (
+          {(
             <button
               type="button"
-              onClick={v.restartTurn}
+              onClick={() => {
+                v.restartTurn(); // descarta el audio y vuelve a decir la pregunta (desde la caché: 0 € de API)
+                onRestart?.(); // y el reloj de clase vuelve al segundo en que empezó el turno
+              }}
               className="text-sm text-soft underline underline-offset-4 hover:text-primary"
               data-testid="restart-turn"
             >
