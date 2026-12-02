@@ -5,7 +5,7 @@ import { HttpError, errorReply, assertSameOrigin } from '../../server/errors.js'
 import { readToken, verifyText, ttsVoice } from '../../server/sign.js';
 
 const OPENAI_TTS = 'https://api.openai.com/v1/audio/speech';
-const MAX_CHARS = 240;
+const MAX_CHARS = 320; // intervenciones del tutor de 35-45 palabras
 const CACHE_MAX = 30;
 const cache = new Map(); // sig → ArrayBuffer (caché en memoria del isolate: las repeticiones no vuelven a costar)
 

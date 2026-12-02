@@ -252,7 +252,7 @@ export const resumeAfterInterrupt = () => interruptListeners.forEach((cb) => cb(
 
 // ───────────────────────── Voz neuronal ─────────────────────────
 const blobCache = new Map(); // texto → Blob (repetir una frase no vuelve a costar)
-const CLASS_TTS_CAP = 3200; // tope de caracteres de voz nueva por clase
+const CLASS_TTS_CAP = 4600; // tope de caracteres de voz nueva por clase
 let ttsChars = 0;
 let playGen = 0;
 let finishPlay = null;

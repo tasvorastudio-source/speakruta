@@ -22,9 +22,15 @@ export function topFaults(turns, max = 3) {
 }
 
 // Respiro visual entre el Bloque 1 y el Bloque 2 (coste 0 €: sin llamadas a la IA ni voz nueva).
-export default function BlockBreak({ faults, onContinue }) {
+export default function BlockBreak({ faults, say, onContinue }) {
   const { speak } = useSpeechSynthesis();
   const [left, setLeft] = useState(BREAK_SECONDS);
+
+  // Despedida del tutor al cerrar el Bloque 1 (texto fijo; voz nova firmada por el servidor)
+  useEffect(() => {
+    if (say) speak(say, 'es-ES');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const id = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
@@ -33,6 +39,11 @@ export default function BlockBreak({ faults, onContinue }) {
 
   return (
     <div className="space-y-4 animate-fade-up" data-testid="block-break">
+      {say && (
+        <p className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm font-medium" data-testid="block-say">
+          {say}
+        </p>
+      )}
       <div className="space-y-1">
         <p className="chip !bg-mint/15 !text-mint">Bloque 1/2 completado</p>
         <h4 className="text-lg font-bold">{faults.length ? 'Respira y mira lo más importante a corregir' : '¡Bloque limpio! No hay fallos importantes'}</h4>

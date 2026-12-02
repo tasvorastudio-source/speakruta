@@ -94,7 +94,7 @@ export default function useSpeechSynthesis() {
       if (wasListening) resumeAfterInterrupt();
     };
     const fallback = () => browserSpeak(text, lang, rate).finally(done);
-    if (lang.toLowerCase().startsWith('en') && sigFor(text) && getToken()) {
+    if (sigFor(text) && getToken()) {
       stopSpeech();
       cancelBrowserSpeech();
       playSpeech(text)

@@ -12,25 +12,34 @@ import BlockBreak, { topFaults } from './BlockBreak';
 import { Arrow } from './Icons';
 
 export const MAX_TURNS = 8;
-export const MAX_MS = 10 * 60 * 1000; // ~10 minutos (8 turnos en 2 bloques de 4)
-const BLOCK = 4;
+export const MAX_MS = 10 * 60 * 1000; // un único reloj continuo de 10:00 para toda la clase
+const BLOCK = 4; // turnos por bloque
+const BLOCK1_MS = 5 * 60 * 1000; // al llegar a 5:00 de clase se cierra el Bloque 1 aunque falten turnos
+
+// Despedidas de cada bloque (texto fijo: coste 0 € de IA). La voz sale firmada en plan.closings.
+const CLOSE1 = '¡Muy bien esta primera parte! Hacemos un respiro de 10 segundos para que veas los fallos clave de ahora antes de pasar al Bloque 2.';
+const CLOSE2 = '¡Gran trabajo en esta segunda parte! Pasamos ahora a la Ronda Relámpago para fijar tus fallos en voz alta antes de entregarte tus apuntes en PDF.';
+const FALLBACK_B2 = {
+  en: 'Okay, part two! Something just changed in the situation, so tell me in detail how you would handle it.',
+  es: '¡Segunda parte! Algo acaba de cambiar en la situación: cuéntame con detalle cómo lo manejarías.',
+};
 
 const fmt = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 };
 
-function Closing({ line, correction, vocab, onContinue }) {
+function Closing({ say, correction, vocab, onContinue }) {
   const { speak } = useSpeechSynthesis();
   useEffect(() => {
-    speak(line.en, 'en-US');
+    speak(say, 'es-ES');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <div className="space-y-4 animate-fade-up">
+    <div className="space-y-4 animate-fade-up" data-testid="class-closing">
       <CorrectionChip correction={correction} />
       <VocabNote items={vocab} />
-      <TutorBubble en={line.en} />
+      <TutorBubble en={say} onReplay={() => speak(say, 'es-ES')} />
       <button type="button" onClick={onContinue} className="btn-primary w-full text-base" data-testid="to-blitz">
         Continuar <Arrow width={18} height={18} />
       </button>
@@ -38,10 +47,14 @@ function Closing({ line, correction, vocab, onContinue }) {
   );
 }
 
-// Fase 2 · Conversación real: 8 turnos / ~10 minutos en 2 bloques de 4 (respiro con los fallos clave entre ambos). El tutor reacciona distinto cada vez, sigue el hilo
-// y corrige al vuelo. TODOS los fallos de cada respuesta se guardan para la evaluación y el PDF.
+// Fase 2 · Conversación real: 2 bloques de 4 turnos con un único reloj de 10:00 (congelado en el respiro entre bloques).
+// Si el Bloque 1 llega a 5:00 se cierra solo y pasa al respiro; si el Bloque 2 llega a 0:00 se cierra y pasa a la Ronda Relámpago.
+// TODOS los fallos de cada respuesta se guardan para la evaluación y el PDF.
 export default function ClassConversation({ plan, profile, onFinish, onMicBlocked, micEpoch, demoStart }) {
+  const demoElapsed = demoStart ? BLOCK1_MS : 0; // en la demo, "Respiro" y "Bloque 2" arrancan con 5:00 de clase gastados
+  const b2Line = plan.block2_opener || FALLBACK_B2;
   const [turns, setTurns] = useState(() => (demoStart ? DEMO_TURNS.slice(0, BLOCK) : [])); // turnos aceptados [{tutor, learner, faults, correction, vocab, signals}]
+  const [block2Start, setBlock2Start] = useState(demoStart === 'block2' ? BLOCK : null); // nº de turnos aceptados al abrirse el Bloque 2
   const demoNext = DEMO_CHAT_LINES[BLOCK - 1];
   const [base, setBase] = useState(demoStart === 'block2' ? demoNext : plan.opener); // la línea del tutor que se está contestando
   const [say, setSay] = useState({ ...(demoStart === 'block2' ? demoNext : plan.opener), clarify: false });
@@ -54,24 +67,55 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
   const [closing, setClosing] = useState(null);
   const [breakInfo, setBreakInfo] = useState(() => (demoStart === 'break' ? { faults: topFaults(DEMO_TURNS.slice(0, BLOCK)), next: DEMO_CHAT_LINES[BLOCK - 1] } : null)); // respiro entre bloques {faults, next}
   const breakStart = useRef(demoStart === 'break' ? Date.now() : 0); // !=0 = reloj congelado (respiro)
-  const turnClock = useRef(demoStart ? 4 * 60 * 1000 : 0); // ms de clase transcurridos cuando empezó el turno actual
-  const [remaining, setRemaining] = useState(demoStart ? MAX_MS - 4 * 60 * 1000 : MAX_MS);
-  const startRef = useRef(Date.now() - (demoStart ? 4 * 60 * 1000 : 0));
+  const turnClock = useRef(demoElapsed); // ms de clase transcurridos cuando empezó el turno actual
+  const [remaining, setRemaining] = useState(MAX_MS - demoElapsed);
+  const startRef = useRef(Date.now() - demoElapsed);
   const retryRef = useRef(null);
+  const reqGen = useRef(0); // invalida respuestas de la IA que llegan tras un cierre por tiempo
   const extraVocab = useRef([]); // palabras que preguntó en sus dudas escritas
+
+  const inBlock2 = block2Start !== null;
+  const closings = plan.closings || {};
+  const say1 = closings.block1?.say || CLOSE1;
+  const say2 = closings.block2?.say || CLOSE2;
+
+  // Cierre por tiempo agotado (se lee siempre del último render para no usar estado antiguo)
+  const live = useRef({});
+  live.current = { turns, inBlock2, breakInfo, closing, say2, b2Line };
+
+  const closeBlock1 = () => {
+    reqGen.current += 1; // cualquier respuesta de la IA en vuelo se descarta
+    breakStart.current = Date.now(); // congela el reloj
+    setLoading(false);
+    setError(null);
+    setBreakInfo({ faults: topFaults(live.current.turns), next: live.current.b2Line });
+  };
+  const closeBlock2 = () => {
+    reqGen.current += 1;
+    setLoading(false);
+    setError(null);
+    setClosing({ say: live.current.say2 });
+  };
 
   useEffect(() => {
     const id = setInterval(() => {
       if (breakStart.current) return; // reloj congelado durante el respiro visual
-      setRemaining(Math.max(0, MAX_MS - (Date.now() - startRef.current)));
-    }, 1000);
+      const elapsed = Date.now() - startRef.current;
+      setRemaining(Math.max(0, MAX_MS - elapsed));
+      const s = live.current;
+      if (s.closing || s.breakInfo) return;
+      if (!s.inBlock2 && elapsed >= BLOCK1_MS) closeBlock1();
+      else if (s.inBlock2 && elapsed >= MAX_MS) closeBlock2();
+    }, 500);
     return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const phrases = [plan.warmup.formula.frame, ...plan.warmup.connectors.map((c) => c.en)].slice(0, 4);
 
   const request = async (params, history) => {
     retryRef.current = () => request(params, history);
+    const gen = ++reqGen.current;
     setLoading(true);
     setError(null);
     setSay(null);
@@ -82,6 +126,7 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
         faults: profile.faults.slice(0, 6),
         ...params,
       });
+      if (gen !== reqGen.current) return; // el bloque ya se cerró por tiempo
       if (!r.understood) {
         // Respuesta absurda o ininteligible: no se cuenta el turno, el tutor pide repetir
         setSay({ en: r.en, es: r.es, clarify: true });
@@ -101,11 +146,11 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
       setLastCorrection(r.correction);
       setVocabNote(r.vocab);
       if (r.done) {
-        setClosing({ en: r.en, es: r.es });
+        setClosing({ say: say2 }); // despedida del Bloque 2 (la corrección final se muestra aparte)
         setLoading(false);
         return;
       }
-      if (history.length + 1 === BLOCK) {
+      if (!inBlock2 && history.length + 1 === BLOCK) {
         // Respiro visual (coste 0 €): los fallos clave del Bloque 1 antes de abrir el Bloque 2
         breakStart.current = Date.now(); // congela el reloj
         setBreakInfo({ faults: topFaults([...history, accepted]), next: { en: r.en, es: r.es } });
@@ -118,13 +163,16 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
       setAttempt((a) => a + 1);
       setLoading(false);
     } catch (e) {
-      setError(e);
+      if (gen === reqGen.current) setError(e);
     }
   };
 
+  // Turno dentro del bloque (1-4) y número "virtual" 1-8 que entiende el servidor (el Bloque 2 siempre cuenta 5-8)
+  const turnInBlock = inBlock2 ? turns.length - block2Start + 1 : turns.length + 1;
+  const turnNumber = inBlock2 ? BLOCK + turnInBlock : turnInBlock;
+
   const answer = (a, help, meta) => {
     setLastAnswer(a);
-    const turnNumber = turns.length + 1;
     const final = turnNumber >= MAX_TURNS || Date.now() - startRef.current >= MAX_MS;
     request({ pending: { tutor: base.en, a, help, signals: meta }, turnNumber, final }, turns);
   };
@@ -141,15 +189,17 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
     turnClock.current = Date.now() - startRef.current;
     setRemaining(Math.max(0, MAX_MS - turnClock.current));
     const next = breakInfo.next;
+    setBlock2Start(turns.length);
     setBreakInfo(null);
     setBase(next);
     setSay({ ...next, clarify: false });
     setAttempt((a) => a + 1);
   };
 
-  const n = Math.min(turns.length + 1, MAX_TURNS);
-  const block = n <= BLOCK ? 1 : 2;
-  const lowTime = remaining <= 60000;
+  const shownBlock = closing ? 2 : breakInfo ? 1 : inBlock2 ? 2 : 1;
+  const shownTurn = closing || breakInfo ? Math.min(BLOCK, closing ? BLOCK : Math.max(1, turns.length)) : Math.min(BLOCK, Math.max(1, turnInBlock));
+  const blockLeft = inBlock2 ? remaining : remaining - (MAX_MS - BLOCK1_MS); // tiempo que queda para cerrar el bloque actual
+  const lowTime = blockLeft <= 60000;
 
   return (
     <section className="card space-y-5 animate-fade-up" aria-labelledby="conv-title">
@@ -163,9 +213,9 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
           </div>
           <div className="flex items-center gap-2">
             <span className="chip" data-testid="turn-chip">
-              Bloque {closing ? 2 : breakInfo ? 1 : block}/2 · Turno {closing ? MAX_TURNS : breakInfo ? BLOCK : n} de {MAX_TURNS}
+              Bloque {shownBlock}/2 · Turno {shownTurn} de {BLOCK}
             </span>
-            <span className={`chip ${lowTime ? '!bg-coral/15 !text-coral' : ''}`} data-testid="timer">
+            <span className={`chip ${lowTime && !breakInfo && !closing ? '!bg-coral/15 !text-coral' : ''}`} data-testid="timer">
               ⏱ {fmt(remaining)}
             </span>
           </div>
@@ -178,9 +228,9 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
       </header>
 
       {closing ? (
-        <Closing line={closing} correction={lastCorrection} vocab={vocabNote} onContinue={() => onFinish({ turns, vocab: extraVocab.current })} />
+        <Closing say={closing.say} correction={lastCorrection} vocab={vocabNote} onContinue={() => onFinish({ turns, vocab: extraVocab.current })} />
       ) : breakInfo ? (
-        <BlockBreak faults={breakInfo.faults} onContinue={continueToBlock2} />
+        <BlockBreak faults={breakInfo.faults} say={say1} onContinue={continueToBlock2} />
       ) : error ? (
         <TutorErrorCard error={error} onRetry={() => retryRef.current?.()} />
       ) : loading || !say ? (
@@ -208,7 +258,7 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
                 </p>
               ) : lowTime ? (
                 <p className="rounded-2xl border border-coral/30 bg-coral/10 px-4 py-2 text-sm font-medium text-coral">
-                  Queda menos de un minuto: la clase se cerrará tras tu próxima respuesta.
+                  Queda menos de un minuto: el Bloque {inBlock2 ? 2 : 1} se cerrará solo al llegar el tiempo.
                 </p>
               ) : null
             }

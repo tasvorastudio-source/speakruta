@@ -107,6 +107,13 @@ export function demoPlan(n = 1) {
         es: second ? 'Aceptaría si los beneficios fueran mejores, aunque el sueldo sea menor.' : 'El año pasado cambié de trabajo, así que aprendí mucho, aunque fue difícil.',
       },
     },
+    block2_opener: second
+      ? { en: 'Good start! Now a twist: the company says the budget is lower than expected, but they can offer other benefits. Tell me in detail what you would ask for instead, and why it matters to you.', es: '¡Buen comienzo! Ahora un giro: la empresa dice que el presupuesto es menor, pero ofrece otros beneficios. Cuéntame con detalle qué pedirías y por qué es importante para ti.' }
+      : { en: 'Good first part! Now a twist: the role means relocating to London next month. Tell me in detail how you would handle that move, and what you would need from the company.', es: '¡Buena primera parte! Ahora un giro: el puesto implica mudarte a Londres el mes que viene. Cuéntame con detalle cómo llevarías esa mudanza y qué necesitarías de la empresa.' },
+    closings: {
+      block1: { say: '¡Muy bien esta primera parte! Hacemos un respiro de 10 segundos para que veas los fallos clave de ahora antes de pasar al Bloque 2.' },
+      block2: { say: '¡Gran trabajo en esta segunda parte! Pasamos ahora a la Ronda Relámpago para fijar tus fallos en voz alta antes de entregarte tus apuntes en PDF.' },
+    },
     topic_vocab: second ? VOCAB2 : VOCAB1,
     opener: second
       ? { en: 'Congratulations, we would love to hire you! So, tell me, what did you do last week to prepare for this offer?', es: '¡Enhorabuena, nos encantaría contratarte! Cuéntame, ¿qué hiciste la semana pasada para preparar esta oferta?' }
@@ -132,14 +139,14 @@ export const DEMO_TURNS = [
 }));
 
 export const DEMO_CHAT_LINES = [
-  { en: 'Easy fix: "I led". And what did your team think about it?', es: 'Fácil de arreglar: «I led». ¿Y qué pensó tu equipo?' },
-  { en: 'Ha, "my boss" is the one! What was the hardest part?', es: 'Ja, «my boss». ¿Cuál fue la parte más difícil?' },
-  { en: 'Two weeks is tight! "We only had", by the way. How did you manage the stress?', es: '¡Dos semanas es poco! «We only had», por cierto. ¿Cómo llevaste el estrés?' },
-  { en: 'Smart. Now a twist: this job means moving to London next month. Would you take it, and what would you need?', es: 'Lista. Ahora un giro: este trabajo implica mudarte a Londres el mes que viene. ¿Lo aceptarías y qué necesitarías?' },
-  { en: 'Great. Now ask me two questions about the company.', es: 'Muy bien. Ahora hazme dos preguntas sobre la empresa.' },
-  { en: 'The pay is competitive and you get 25 days. Tell me, why should we choose you?', es: 'El sueldo es competitivo y tienes 25 días. ¿Por qué deberíamos elegirte?' },
-  { en: 'Convincing. Where do you see yourself in five years, and what will you do to get there?', es: 'Convincente. ¿Dónde te ves en cinco años y qué harás para llegar?' },
-  { en: 'That was a strong interview. See you next class!', es: 'Ha sido una gran entrevista. ¡Hasta la próxima clase!' },
+  { en: 'A project about new clients, that sounds like a real challenge, and it went well, great! Quick tweak: we say "I led a project", because lead becomes led in the past. How did your team react to the results?', es: 'Un proyecto sobre nuevos clientes, ¡qué reto, y salió bien! Pequeño ajuste: decimos «I led a project», porque lead pasa a led en pasado. ¿Cómo reaccionó tu equipo a los resultados?' },
+  { en: 'Ha, "mi jefe" is "my boss" in English, no stress at all! And we say "the best team in the office", with "in". It sounds like a proud moment. What was the hardest part of that project?', es: 'Ja, «mi jefe» es «my boss» en inglés, ¡sin problema! Y decimos «the best team in the office», con «in». Suena a momento de orgullo. ¿Cuál fue la parte más difícil de ese proyecto?' },
+  { en: 'Two weeks is really tight, I can feel that pressure! Since it is already finished, we say "we only had two weeks", with had. That sounds more natural, do not worry. How did you manage the stress while the deadline got closer?', es: 'Dos semanas es muy poco, ¡noto esa presión! Como ya terminó, decimos «we only had two weeks», con had. Suena más natural, tranquilo. ¿Cómo manejaste el estrés mientras se acercaba la fecha límite?' },
+  { en: 'Making a list every morning is such a smart habit! Just a tiny fix: for something you did back then, say "I made a list". Now a twist: this job means moving to London next month. Would you take it, and what would you need?', es: '¡Hacer una lista cada mañana es un gran hábito! Un pequeño arreglo: para algo que hacías entonces, «I made a list». Ahora un giro: este trabajo implica mudarte a Londres el mes que viene. ¿Lo aceptarías y qué necesitarías?' },
+  { en: 'I love that confidence! Small thing: "agree" is a verb on its own, so we simply say "I agree", no "am". Now let us switch roles: ask me two questions in English about the company, anything you would like to know.', es: '¡Me encanta esa seguridad! Detalle: «agree» ya es un verbo, así que se dice «I agree», sin «am». Cambiamos de papeles: hazme dos preguntas en inglés sobre la empresa, lo que quieras saber.' },
+  { en: 'Good questions! The salary is competitive and you get twenty-five days of holiday. One fix: in questions the helper comes first, "how many days do I have". Now tell me, why should we choose you for this role?', es: '¡Buenas preguntas! El sueldo es competitivo y tienes veinticinco días de vacaciones. Un arreglo: en las preguntas va primero el auxiliar, «how many days do I have». Ahora dime, ¿por qué deberíamos elegirte?' },
+  { en: 'That is a strong answer, I can see you are serious about it! Two quick fixes: "a lot of experience" and "a very responsible person", with the article. Where do you see yourself in five years, and how will you get there?', es: '¡Una respuesta sólida, se nota que vas en serio! Dos arreglos rápidos: «a lot of experience» y «a very responsible person», con el artículo. ¿Dónde te ves en cinco años y cómo llegarás?' },
+  { en: 'That was a strong interview, you handled the pressure really well. See you in the next class!', es: 'Ha sido una gran entrevista, has llevado muy bien la presión. ¡Hasta la próxima clase!' },
 ];
 
 // ── Evaluación final con cuaderno de apuntes ──

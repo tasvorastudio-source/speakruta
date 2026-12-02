@@ -34,7 +34,14 @@ const LEVELS = ['base', 'medio', 'avanzado'];
 const DIFFICULTY = ['up', 'same', 'down'];
 const FAULT_TYPES = ['tense', 'connector', 'spanish_word', 'grammar', 'vocabulary', 'fluency', 'comprehension'];
 const MAX_BODY_CHARS = 60000;
-const MAX_TUTOR_CHARS = 220; // límite de caracteres de cada frase hablada (ahorra voz)
+const MAX_TUTOR_CHARS = 300; // límite de caracteres de cada intervención hablada del tutor (35-45 palabras)
+const CLASS_SHORT_LIMIT = 10; // en clase: menos de 10 palabras = hay que pedir una respuesta más completa
+
+// Despedidas fijas de cada bloque (coste 0 € de IA: solo se firman para la voz)
+const BLOCK_CLOSINGS = {
+  block1: { say: '¡Muy bien esta primera parte! Hacemos un respiro de 10 segundos para que veas los fallos clave de ahora antes de pasar al Bloque 2.' },
+  block2: { say: '¡Gran trabajo en esta segunda parte! Pasamos ahora a la Ronda Relámpago para fijar tus fallos en voz alta antes de entregarte tus apuntes en PDF.' },
+};
 const MAX_TURNS = 8;
 
 // ── utilidades de saneado ────────────────────────────────────
@@ -499,9 +506,10 @@ TASK: design the 60-SECOND ACTIVE WARM-UP of spoken class number ${n}, built fro
 - "warmup.activation": ONE short English sentence (max 90 characters) the learner says aloud before the chat; it must already use the formula and one connector. "es" is its Spanish translation.
 - "topic_vocab": exactly 6 useful words or expressions for the topic and goal, each {"en", "es"} (they go in the PDF guide).
 - FORBIDDEN: generic starter phrases such as "I'm ___", "I work as a ___", greetings or self-introductions, unless the learner's real fault is exactly that. Never add content unrelated to their faults and goal.
+- "block2_opener": the tutor's spoken line that opens BLOCK 2 in character, introducing the twist and asking ONE demanding question (2-3 sentences, max 280 characters, English); "es" is its Spanish translation.
 - "opener": the tutor's first spoken line that starts the MISSION scene in character: friendly, ONE open question, max 2 short sentences and 200 characters; "es" is its Spanish translation.
 - "title": short Spanish title describing what this class fixes (max 9 words). "goal": one Spanish sentence. "focus": max 6 Spanish words.
-Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "dynamic": "", "mission": "", "twist": "", "recheck": [{"target": "", "es": "", "from": ""}], "warmup": {"formula": {"name": "", "frame": "", "steps_es": ["", "", ""], "example": ""}, "connectors": [{"en": "", "es": "", "example": "", "why": ""}, {...}, {...}], "activation": {"en": "", "es": ""}}, "topic_vocab": [{"en": "", "es": ""}], "opener": {"en": "", "es": ""}}`;
+Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "dynamic": "", "mission": "", "twist": "", "block2_opener": {"en": "", "es": ""}, "recheck": [{"target": "", "es": "", "from": ""}], "warmup": {"formula": {"name": "", "frame": "", "steps_es": ["", "", ""], "example": ""}, "connectors": [{"en": "", "es": "", "example": "", "why": ""}, {...}, {...}], "activation": {"en": "", "es": ""}}, "topic_vocab": [{"en": "", "es": ""}], "opener": {"en": "", "es": ""}}`;
       return { system, user: JSON.stringify({ class_number: n }), n };
     },
     validate(o, ctx) {
@@ -523,6 +531,11 @@ Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "dynamic": "", 
         mission: orElse(o.mission, 200, `Hold a realistic conversation about: ${clip(o.topic, 100)}.`),
         twist: orElse(o.twist, 200, 'Something unexpected changes in the situation and the learner has to react.'),
         // Inversion de papeles (el alumno pregunta al tutor) en las clases impares: variedad real entre clases
+        block2_opener: {
+          en: clipSentence(orElse(o.block2_opener?.en, 600, 'Okay, part two! Something just changed in the situation, so tell me in detail how you would handle it.'), MAX_TUTOR_CHARS),
+          es: orElse(o.block2_opener?.es, 500, '¡Segunda parte! Algo acaba de cambiar en la situación: cuéntame con detalle cómo lo manejarías.'),
+        },
+        closings: BLOCK_CLOSINGS,
         ask: (ctx?.n || 1) % 2 === 1,
         recheck: (ctx?.n || 1) > 1 ? cleanRecheck(o.recheck) : [],
         warmup: {
@@ -583,7 +596,7 @@ Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "dynamic": "", 
       const help = isHelpRequest(pending.learner_answer) || isForeign(pending.learner_answer);
       const gibberish = !help && looksUnintelligible(pending.learner_answer);
       const reverseAnswer = plan.ask && turnNumber === 6; // el alumno acaba de hacerle preguntas al tutor
-      const short = !help && !gibberish && !reverseAnswer && wordCount(pending.learner_answer) < SHORT_LIMIT;
+      const short = !help && !gibberish && !reverseAnswer && wordCount(pending.learner_answer) < CLASS_SHORT_LIMIT;
       const faults = cleanFaults(body.faults, 6);
       const recentTutor = [...history.map((h) => h.tutor), pending.tutor_line].slice(-4);
       const system = `${BASE_RULES}
@@ -622,7 +635,7 @@ STEP 2 - if understood:
   * React to the CONTENT of what they said (a specific detail, a feeling), never with a stock reaction.
   * NEVER begin two of your messages the same way. Look at your previous lines in recent_conversation and choose a different first word and a different structure. Do NOT use generic praise such as "Great!", "Good job!", "Nice!", "Oh, how nice!", "Awesome!" or "Perfect!"; if you want to praise, say something specific in fresh words and not in consecutive turns.
   * When you correct a mistake aloud: recast it briefly and warmly, take the pressure off so they do not freeze, and continue the thread immediately with ONE follow-up question. Vary how you reassure EVERY time and never repeat a reassurance you already used. Sometimes use a light joke, sometimes "easy fix", sometimes just fix it on the fly with a friendly tone and say nothing about notes. Mention that you will keep it in their notes or PDF only rarely (at most once in the whole class) and always in fresh words.
-  * Max 2-3 short sentences and ${MAX_TUTOR_CHARS} characters in total, with ONE follow-up question that follows the thread of the conversation.
+  * LENGTH AND SHAPE (strict): you are a real private tutor, NOT a questionnaire. Never answer with a dry one-line question. Every message is a real intervention of 2-3 sentences, about 35-45 words and at most ${MAX_TUTOR_CHARS} characters, built like this: (1) a genuine, specific reaction to what the learner just told you (show you really listened: comment on a detail, a feeling, a fact); (2) if they made an important mistake, correct it aloud right away: say how it sounds in natural English and reassure them in a different way every time; (3) a next question or a twist linked to what you were talking about, asking for a complete answer. Exactly ONE question in total.
 ${
   plan.recheck.length && turnNumber <= 3
     ? `- PREVIOUS-CLASS CHECK (natural, never sounding like an exercise). Targets the learner failed or could not say last class: ${JSON.stringify(plan.recheck)}. ${
@@ -634,7 +647,7 @@ ${
 }
 ${
   short && !isLast
-    ? `- SHORT ANSWER RULE (strict): the learner said fewer than ${SHORT_LIMIT} words. Do NOT accept the idea and move on. After recasting any mistake (if there is one), actively push them to develop it: encourage them to say more with a varied, friendly line such as "Come on, loosen up a bit! Tell me why, or give me an example..." about the SAME topic, with no new topic. "es" must include the Spanish nudge "¡Venga, suéltate un poco más! Cuéntame por qué o ponme un ejemplo...". Still log every mistake in "faults".`
+    ? `- SHORT ANSWER RULE (strict): the learner said fewer than ${CLASS_SHORT_LIMIT} words. Do NOT accept the idea and move on. After recasting any mistake (if there is one), actively push them to develop it: encourage them to say more with a varied, friendly line such as "Come on, loosen up a bit! Tell me why, or give me an example..." about the SAME topic, with no new topic. "es" must include the Spanish nudge "¡Venga, suéltate un poco más! Cuéntame por qué o ponme un ejemplo...". Still log every mistake in "faults".`
     : ''
 }
 - PERSONALITY IN CORRECTIONS: be exacting with tenses and mistakes but never cold: fix it on the fly in a natural, different way every time (a light joke, a quick "easy fix", a smile) and keep the conversation flowing.
@@ -1181,12 +1194,12 @@ async function requireToken(env, body, kinds) {
 }
 
 // ── firmas de voz: /api/speak solo pronuncia textos que este servidor ha generado ──
-const SPEAK_KEYS = new Set(['en', 'example', 'native', 'correct']);
+const SPEAK_KEYS = new Set(['en', 'example', 'native', 'correct', 'say']);
 async function withSigs(env, result) {
   const texts = new Set();
   (function walk(v, key) {
     if (typeof v === 'string') {
-      if (SPEAK_KEYS.has(key) && v.length >= 2 && v.length <= 240 && !v.includes('___')) texts.add(v);
+      if (SPEAK_KEYS.has(key) && v.length >= 2 && v.length <= 320 && !v.includes('___')) texts.add(v);
     } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
     else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k);
   })(result, '');
