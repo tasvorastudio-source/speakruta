@@ -20,4 +20,5 @@ export const KEYS = {
   contacts: 'speakruta:contacts',
   lastEmail: 'speakruta:last-email',
   theme: 'speakruta:theme',
+  freeUsed: 'speakruta:free-diagnosis-used', // respaldo local del candado de la prueba gratuita
 };

@@ -7,10 +7,12 @@ import VocabNote from './VocabNote';
 import TurnIndicator from './TurnIndicator';
 import TutorBubble, { ThinkingBubble } from './TutorBubble';
 import TutorErrorCard from './TutorErrorCard';
+import BlockBreak, { topFaults } from './BlockBreak';
 import { Arrow } from './Icons';
 
 export const MAX_TURNS = 8;
-export const MAX_MS = 7 * 60 * 1000; // 7 minutos
+export const MAX_MS = 10 * 60 * 1000; // ~10 minutos (8 turnos en 2 bloques de 4)
+const BLOCK = 4;
 
 const fmt = (ms) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -35,7 +37,7 @@ function Closing({ line, correction, vocab, onContinue }) {
   );
 }
 
-// Fase 2 · Conversación real: máx. 8 turnos / 7 minutos. El tutor reacciona distinto cada vez, sigue el hilo
+// Fase 2 · Conversación real: 8 turnos / ~10 minutos en 2 bloques de 4 (respiro con los fallos clave entre ambos). El tutor reacciona distinto cada vez, sigue el hilo
 // y corrige al vuelo. TODOS los fallos de cada respuesta se guardan para la evaluación y el PDF.
 export default function ClassConversation({ plan, profile, onFinish, onMicBlocked, micEpoch }) {
   const [turns, setTurns] = useState([]); // turnos aceptados [{tutor, learner, faults, correction, vocab, signals}]
@@ -48,6 +50,8 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [closing, setClosing] = useState(null);
+  const [breakInfo, setBreakInfo] = useState(null); // respiro entre bloques {faults, next}
+  const breakStart = useRef(0);
   const [remaining, setRemaining] = useState(MAX_MS);
   const startRef = useRef(Date.now());
   const retryRef = useRef(null);
@@ -67,7 +71,7 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
     setSay(null);
     try {
       const r = await callTutor('chat_turn', {
-        plan: { title: plan.title, topic: plan.topic, phrases },
+        plan: { title: plan.title, topic: plan.topic, phrases, mission: plan.mission, twist: plan.twist, ask: plan.ask },
         history: history.slice(-6).map((t) => ({ tutor: t.tutor, learner: t.learner, faults: t.faults })),
         faults: profile.faults.slice(0, 6),
         ...params,
@@ -95,6 +99,13 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
         setLoading(false);
         return;
       }
+      if (history.length + 1 === BLOCK) {
+        // Respiro visual (coste 0 €): los fallos clave del Bloque 1 antes de abrir el Bloque 2
+        breakStart.current = Date.now();
+        setBreakInfo({ faults: topFaults([...history, accepted]), next: { en: r.en, es: r.es } });
+        setLoading(false);
+        return;
+      }
       setBase({ en: r.en, es: r.es });
       setSay({ en: r.en, es: r.es, clarify: false });
       setAttempt((a) => a + 1);
@@ -111,7 +122,17 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
     request({ pending: { tutor: base.en, a, help, signals: meta }, turnNumber, final }, turns);
   };
 
+  const continueToBlock2 = () => {
+    startRef.current += Date.now() - breakStart.current; // el respiro no gasta tiempo de clase
+    const next = breakInfo.next;
+    setBreakInfo(null);
+    setBase(next);
+    setSay({ ...next, clarify: false });
+    setAttempt((a) => a + 1);
+  };
+
   const n = Math.min(turns.length + 1, MAX_TURNS);
+  const block = n <= BLOCK ? 1 : 2;
   const lowTime = remaining <= 60000;
 
   return (
@@ -126,7 +147,7 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
           </div>
           <div className="flex items-center gap-2">
             <span className="chip" data-testid="turn-chip">
-              Turno {closing ? MAX_TURNS : n} de {MAX_TURNS}
+              Bloque {closing ? 2 : breakInfo ? 1 : block}/2 · Turno {closing ? MAX_TURNS : breakInfo ? BLOCK : n} de {MAX_TURNS}
             </span>
             <span className={`chip ${lowTime ? '!bg-coral/15 !text-coral' : ''}`} data-testid="timer">
               ⏱ {fmt(remaining)}
@@ -135,13 +156,15 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
         </div>
         <div className="flex gap-1.5" aria-hidden="true">
           {Array.from({ length: MAX_TURNS }, (_, k) => (
-            <span key={k} className={`h-2 flex-1 rounded-full transition-colors ${k < turns.length ? 'bg-mint' : k === turns.length ? 'bg-primary' : 'bg-line'}`} />
+            <span key={k} className={`h-2 flex-1 rounded-full transition-colors ${k === BLOCK ? 'ml-2' : ''} ${k < turns.length ? 'bg-mint' : k === turns.length ? 'bg-primary' : 'bg-line'}`} />
           ))}
         </div>
       </header>
 
       {closing ? (
         <Closing line={closing} correction={lastCorrection} vocab={vocabNote} onContinue={() => onFinish({ turns, vocab: extraVocab.current })} />
+      ) : breakInfo ? (
+        <BlockBreak faults={breakInfo.faults} onContinue={continueToBlock2} />
       ) : error ? (
         <TutorErrorCard error={error} onRetry={() => retryRef.current?.()} />
       ) : loading || !say ? (

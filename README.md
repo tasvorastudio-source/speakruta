@@ -83,3 +83,7 @@ src/lib/{audioEngine,vad,transcribe,session,tutorApi,pdf}.js
 src/hooks/{useVoiceTurn,useSpeechSynthesis}.js
 src/components/…                            # UI
 ```
+
+## Prueba gratuita (candado anti-refresco)
+Requiere el KV `LIMITS`. El diagnóstico gratis y la primera clase se consumen al EMPEZAR, por dispositivo y por IP (de por vida).
+Variables opcionales: `FREE_DIAGNOSES_PER_DEVICE`, `FREE_DIAGNOSES_PER_IP`, `FREE_CLASSES_PER_DEVICE`, `FREE_CLASSES_PER_IP` (por defecto 1) y `FREE_TRIAL_LOCK=off` para desactivarlo en pruebas.

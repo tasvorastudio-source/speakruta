@@ -20,8 +20,16 @@ function write(list) {
   }
 }
 
+// Tipo de aviso que recibes en Formspree
+const TIPO = {
+  diagnostico: 'Diagnostico_Gratis',
+  'acceso-anticipado': 'Interes_Plan_Pro_7_99',
+  'interes-plan-pro': 'Interes_Plan_Pro_7_99',
+};
+
 async function post(entry) {
   const payload = {
+    tipo: TIPO[entry.source] || entry.source,
     origen: entry.source,
     canal: entry.channel,
     fecha: entry.createdAt,
@@ -93,6 +101,17 @@ export async function flushPending() {
     }
   }
   if (changed) write(list);
+}
+
+/** Aviso silencioso al pulsar el Plan Pro (usa el email que dejó tras el diagnóstico, si lo hay). */
+export function notifyProInterest() {
+  try {
+    const email = localStorage.getItem(KEYS.lastEmail);
+    if (!email || !isValidEmail(email)) return;
+    submitContact({ source: 'interes-plan-pro', channel: 'email', contact: email, extra: { plan: 'Pro 7,99 €/mes' } }).catch(() => {});
+  } catch {
+    /* nada */
+  }
 }
 
 export const isValidEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());

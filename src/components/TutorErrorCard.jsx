@@ -1,7 +1,18 @@
 import { friendlyError } from '../lib/tutorApi';
 import { Repeat } from './Icons';
 
-export default function TutorErrorCard({ error, onRetry }) {
+export default function TutorErrorCard({ error, onRetry, onPro }) {
+  const limited = String(error?.code || '').startsWith('limit_') && onPro;
+  if (limited) {
+    return (
+      <div role="alert" className="card space-y-3 text-center animate-pop">
+        <p className="text-lg font-bold">{friendlyError(error.code)}</p>
+        <button type="button" onClick={onPro} className="btn-primary mx-auto">
+          Desbloquear Plan Pro · 7,99 €/mes
+        </button>
+      </div>
+    );
+  }
   return (
     <div role="alert" className="card space-y-3 text-center animate-pop">
       <p className="text-lg font-bold">{friendlyError(error?.code)}</p>

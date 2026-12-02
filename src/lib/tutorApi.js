@@ -63,7 +63,9 @@ export function friendlyError(code) {
     case 'network':
       return 'No hay conexión con el tutor. Revisa tu internet.';
     case 'limit_diagnosis':
-      return 'Ya has hecho tu diagnóstico gratuito de hoy. Vuelve mañana para repetirlo.';
+      return 'Tu diagnóstico gratuito ya se ha usado en este dispositivo o red. Desbloquea el Plan Pro (30 sesiones al mes por 7,99 €/mes) para seguir practicando.';
+    case 'limit_free_class':
+      return 'Tu clase gratuita ya se ha usado en este dispositivo o red. Desbloquea el Plan Pro (30 sesiones al mes por 7,99 €/mes) para seguir.';
     case 'limit_classes_day':
       return 'Has llegado al máximo de sesiones de hoy. Vuelve mañana: así aprendes mejor.';
     case 'limit_classes_month':

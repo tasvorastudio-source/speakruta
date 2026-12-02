@@ -6,6 +6,7 @@ import { getGoal, hasAudioConsent, resetDoubts, saveAudioConsent, setGoal } from
 import { downloadMistakesPdf, downloadStudyGuide } from './lib/pdf';
 import { flushPending } from './lib/contacts';
 import { KEYS, PRO_PRICE, PRO_SESSIONS, UNLOCK_ALL } from './config';
+import { notifyProInterest } from './lib/contacts';
 
 import SessionBar from './components/SessionBar';
 import GoalPicker from './components/GoalPicker';
@@ -36,7 +37,7 @@ const STEP_SUB = {
 
 const dedupe = (arr, key) => arr.filter((x, i) => arr.findIndex((y) => y[key].toLowerCase() === x[key].toLowerCase()) === i);
 
-function Intro({ onStart, busy, slow, error, onPrivacy }) {
+function Intro({ onStart, busy, slow, error, errorCode, onPro, onPrivacy }) {
   const [goal, setGoalState] = useState(getGoal().id);
   const [custom, setCustom] = useState(getGoal().custom);
   const [consent, setConsent] = useState(hasAudioConsent());
@@ -102,9 +103,15 @@ function Intro({ onStart, busy, slow, error, onPrivacy }) {
         {error && !busy && (
           <div role="alert" className="mx-auto max-w-md space-y-2 rounded-2xl bg-berry/10 px-4 py-3 text-sm" data-testid="start-error">
             <p className="font-medium text-berry">{error}</p>
-            <button type="button" onClick={onStart} className="btn-ghost !min-h-[40px] !px-4 !py-2 text-sm" data-testid="retry-start">
-              Reintentar
-            </button>
+            {String(errorCode || '').startsWith('limit_') ? (
+              <button type="button" onClick={onPro} className="btn-primary !min-h-[40px] !px-4 !py-2 text-sm" data-testid="unlock-pro">
+                Desbloquear Plan Pro · {PRO_PRICE}
+              </button>
+            ) : (
+              <button type="button" onClick={onStart} className="btn-ghost !min-h-[40px] !px-4 !py-2 text-sm" data-testid="retry-start">
+                Reintentar
+              </button>
+            )}
           </div>
         )}
 
@@ -134,6 +141,7 @@ export default function App() {
   const [startingAudio, setStartingAudio] = useState(false);
   const [startError, setStartError] = useState('');
   const [startSlow, setStartSlow] = useState('');
+  const [startCode, setStartCode] = useState('');
   const [firstQuestion, setFirstQuestion] = useState(null);
   const bootRef = useRef(null); // sesión de diagnóstico + primera pregunta, lanzadas en paralelo al micro
   const [gate, setGate] = useState(null); // null | 'denied' | 'none' | 'unsupported' → pantalla bloqueante de micro
@@ -192,6 +200,14 @@ export default function App() {
     const boot = bootRef.current || (bootRef.current = { sess: null, q: null });
     if (!boot.sess) {
       boot.sess = startSession('diag');
+      // La prueba gratuita queda consumida desde el inicio (no al terminar)
+      boot.sess.then(() => {
+        try {
+          localStorage.setItem(KEYS.freeUsed, new Date().toISOString());
+        } catch {
+          /* nada */
+        }
+      }).catch(() => {});
       boot.sess.catch(() => {
         if (bootRef.current === boot) bootRef.current = null; // la sesión falló: se vuelve a pedir en el reintento
       });
@@ -211,9 +227,25 @@ export default function App() {
     return boot;
   };
 
+  const openPaywall = () => {
+    notifyProInterest(); // aviso silencioso: interés en el Plan Pro
+    setPaywall(true);
+  };
+
   const startTalking = async () => {
     setStartError('');
+    setStartCode('');
     setStartSlow('');
+    // Respaldo local del candado: la prueba gratuita ya se consumió en este navegador (el servidor lo comprueba además por IP y dispositivo)
+    try {
+      if (!UNLOCK_ALL && !bootRef.current && localStorage.getItem(KEYS.freeUsed)) {
+        setStartCode('limit_diagnosis');
+        setStartError(friendlyError('limit_diagnosis'));
+        return;
+      }
+    } catch {
+      /* sin almacenamiento: manda el servidor */
+    }
     if (!supportsRecording) {
       setGate('unsupported');
       return;
@@ -238,6 +270,7 @@ export default function App() {
       return;
     }
     if (q.status === 'rejected') {
+      setStartCode(q.reason?.code || '');
       setStartError(friendlyError(q.reason?.code));
       return;
     }
@@ -254,6 +287,7 @@ export default function App() {
       setFirstQuestion(q);
       setPhase('diagnosis');
     } catch (e) {
+      setStartCode(e?.code || '');
       setStartError(friendlyError(e?.code));
     }
   };
@@ -379,6 +413,7 @@ export default function App() {
       total: evaluation.total,
       weak_points: evaluation.weak_points,
       next_focus: evaluation.next_focus,
+      dynamic: plan.dynamic,
     };
     const past = [...sessions, summary];
     const profile = nextProfile(analysis, evaluation);
@@ -404,7 +439,7 @@ export default function App() {
 
   const nextSession = () => {
     if (!UNLOCK_ALL) {
-      setPaywall(true);
+      openPaywall();
       return;
     }
     const np = nextPlanRef.current;
@@ -439,7 +474,7 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 pb-16 sm:py-10">
-        {phase === 'intro' && <Intro onStart={startTalking} busy={startingAudio} slow={startSlow} error={startError} onPrivacy={() => setPrivacy(true)} />}
+        {phase === 'intro' && <Intro onStart={startTalking} busy={startingAudio} slow={startSlow} error={startError} errorCode={startCode} onPro={openPaywall} onPrivacy={() => setPrivacy(true)} />}
 
         {phase === 'diagnosis' && <DiagnosisChat onComplete={onDiagnosisDone} onMicBlocked={() => setGate('denied')} micEpoch={micEpoch} initialQuestion={firstQuestion} />}
 
@@ -465,7 +500,7 @@ export default function App() {
           <>
             {step === 'loading' &&
               (planError ? (
-                <TutorErrorCard error={planError} onRetry={() => openSession(sessionNumber, sessionCtx.current.past, sessionCtx.current.profile)} />
+                <TutorErrorCard error={planError} onPro={openPaywall} onRetry={() => openSession(sessionNumber, sessionCtx.current.past, sessionCtx.current.profile)} />
               ) : (
                 <div className="card space-y-3 animate-fade-up">
                   <ThinkingBubble label={`Preparando tu Sesión #${sessionNumber} personalizada…`} />

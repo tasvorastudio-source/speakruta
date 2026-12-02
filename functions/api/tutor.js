@@ -237,6 +237,13 @@ const GREETING_STYLES = ['warm and relaxed', 'cheerful and energetic', 'calm and
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const seed = () => Math.random().toString(36).slice(2, 8);
 
+
+const cleanDetail = (d) => ({
+  rule: clip(d?.rule, 80),
+  explanation: clip(d?.explanation, 400),
+  examples: (Array.isArray(d?.examples) ? d.examples : []).map((x) => clip(x, 160)).filter(Boolean).slice(0, 2),
+});
+
 const TASKS = {
   // 1) Diagnóstico: valida la última respuesta y genera la siguiente pregunta (abierta y adaptativa)
   diagnosis_turn: {
@@ -416,6 +423,7 @@ Return JSON: {"strength": null | {"title": "", "detail": ""}, "blinds": [{"title
         score: `${parseInt(p?.score, 10) || 0}/${parseInt(p?.total, 10) || MAX_TURNS}`,
         weak_points: (Array.isArray(p?.weak_points) ? p.weak_points : []).slice(0, 5).map((w) => clip(w, 160)),
         planned_focus: clip(p?.next_focus, 200),
+        dynamic: clip(p?.dynamic, 60),
       }));
       if (!faults.length && !blinds.length && !previous.length) throw new HttpError(400, 'no_profile');
       const system = `${BASE_RULES}
@@ -425,18 +433,20 @@ TASK: design the 60-SECOND ACTIVE WARM-UP of spoken class number ${n}, built fro
 - Spanish words they said instead of English: ${JSON.stringify(vocab)}
 - Their main blind spots: ${JSON.stringify(blinds)} (internal starting level "${level}", never show it).
 - Previous classes (most recent last): ${JSON.stringify(previous)}. Target the weak points and planned focus from them; if scores were high, raise the difficulty clearly; if low, consolidate.
+- REAL PROGRESSION (class ${n}, demand level ${Math.min(10, 2 + n)}/10): every class must be clearly more demanding than the previous ones in exigency, vocabulary and structure complexity. Guide: classes 1-2 simple connectors and basic past/present; 3-4 mixed tenses, giving reasons and opinions; 5-6 conditionals, hypotheticals, phrasal verbs, comparing options; 7+ nuance, idioms, register, abstract topics, longer and more precise answers. Recycle the learner's earlier faults and weak points in new contexts. NEVER repeat a previous class's situation or dynamic (previous dynamics: ${JSON.stringify(previous.map((p) => p.dynamic).filter(Boolean))}); pick a clearly different "dynamic" (for example job interview, role-play at a counter, problem-solving with a complication, storytelling, negotiation, debate, phone call, giving instructions, polite complaint, small talk with a stranger).
 - "topic": ONE concrete, realistic situation for this class inside the learner's goal (a short English label); keep it fresh versus previous classes.
+- "dynamic": the name of this class's dynamic (English, max 40 characters). "mission": ONE English sentence (max 160 characters) describing the realistic MISSION of block 1 (turns 1-4): who the learner is talking to, where, and what they must achieve. "twist": ONE English sentence (max 160 characters) with an unexpected TWIST or clear difficulty jump in the same scene for block 2 (turns 5-8).
 - "warmup.formula": a practical ANSWER FORMULA (a mental structure so the learner never goes blank) fitted to the goal, the concrete goal and the learner's real level, and to the tense or structure they get wrong: "name" (short label), "frame" (an English sentence frame with ___ gaps), "steps_es" (exactly 3 short Spanish steps), "example" (one complete natural sentence that follows the frame, max 110 characters, about the topic).
 - "warmup.connectors": exactly 3 native connectors or expressions at the right level for the goal (they must fix the learner's real missing-connector or tense faults when there are any). Each: "en" (the expression, max 40 characters), "es" (Spanish meaning), "example" (one sentence in context about the topic, max 110 characters), "why" (Spanish, one sentence linking it to a real fault of the learner, or "" if none).
 - "warmup.activation": ONE short English sentence (max 90 characters) the learner says aloud before the chat; it must already use the formula and one connector. "es" is its Spanish translation.
 - "topic_vocab": exactly 6 useful words or expressions for the topic and goal, each {"en", "es"} (they go in the PDF guide).
 - FORBIDDEN: generic starter phrases such as "I'm ___", "I work as a ___", greetings or self-introductions, unless the learner's real fault is exactly that. Never add content unrelated to their faults and goal.
-- "opener": the tutor's first spoken line to start a natural conversation about the topic: friendly, ONE open question, max 2 short sentences and 200 characters; "es" is its Spanish translation.
+- "opener": the tutor's first spoken line that starts the MISSION scene in character: friendly, ONE open question, max 2 short sentences and 200 characters; "es" is its Spanish translation.
 - "title": short Spanish title describing what this class fixes (max 9 words). "goal": one Spanish sentence. "focus": max 6 Spanish words.
-Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "warmup": {"formula": {"name": "", "frame": "", "steps_es": ["", "", ""], "example": ""}, "connectors": [{"en": "", "es": "", "example": "", "why": ""}, {...}, {...}], "activation": {"en": "", "es": ""}}, "topic_vocab": [{"en": "", "es": ""}], "opener": {"en": "", "es": ""}}`;
-      return { system, user: JSON.stringify({ class_number: n }) };
+Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "dynamic": "", "mission": "", "twist": "", "warmup": {"formula": {"name": "", "frame": "", "steps_es": ["", "", ""], "example": ""}, "connectors": [{"en": "", "es": "", "example": "", "why": ""}, {...}, {...}], "activation": {"en": "", "es": ""}}, "topic_vocab": [{"en": "", "es": ""}], "opener": {"en": "", "es": ""}}`;
+      return { system, user: JSON.stringify({ class_number: n }), n };
     },
-    validate(o) {
+    validate(o, ctx) {
       const w = o.warmup;
       if (!w || typeof w !== 'object' || !w.formula || !Array.isArray(w.connectors) || w.connectors.length < 3 || !w.activation) throw bad();
       if (!o.opener || typeof o.opener !== 'object') throw bad();
@@ -451,6 +461,11 @@ Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "warmup": {"for
         goal: needStr(o.goal, 300),
         focus: needStr(o.focus, 80, true),
         topic: needStr(o.topic, 160),
+        dynamic: orElse(o.dynamic, 60, 'Conversation'),
+        mission: orElse(o.mission, 200, `Hold a realistic conversation about: ${clip(o.topic, 100)}.`),
+        twist: orElse(o.twist, 200, 'Something unexpected changes in the situation and the learner has to react.'),
+        // Inversion de papeles (el alumno pregunta al tutor) en las clases impares: variedad real entre clases
+        ask: (ctx?.n || 1) % 2 === 1,
         warmup: {
           formula: {
             name: needStr(w.formula.name, 90),
@@ -485,6 +500,9 @@ Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "warmup": {"for
         title: clip(body.plan?.title, 120),
         topic: clip(body.plan?.topic, 160),
         key_phrases: (Array.isArray(body.plan?.phrases) ? body.plan.phrases : []).slice(0, 4).map((p) => clip(p, 160)),
+        mission: clip(body.plan?.mission, 220),
+        twist: clip(body.plan?.twist, 220),
+        ask: Boolean(body.plan?.ask),
       };
       const history = (Array.isArray(body.history) ? body.history : []).slice(-6).map((h) => ({
         tutor: clip(h?.tutor, 300),
@@ -504,13 +522,30 @@ Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "warmup": {"for
       const isLast = Boolean(body.final) || turnNumber >= MAX_TURNS;
       const help = isHelpRequest(pending.learner_answer) || isForeign(pending.learner_answer);
       const gibberish = !help && looksUnintelligible(pending.learner_answer);
-      const short = !help && !gibberish && wordCount(pending.learner_answer) < SHORT_LIMIT;
+      const reverseAnswer = plan.ask && turnNumber === 6; // el alumno acaba de hacerle preguntas al tutor
+      const short = !help && !gibberish && !reverseAnswer && wordCount(pending.learner_answer) < SHORT_LIMIT;
       const faults = cleanFaults(body.faults, 6);
       const recentTutor = [...history.map((h) => h.tutor), pending.tutor_line].slice(-4);
       const system = `${BASE_RULES}
 ${goalLine(g)}
 TASK: you are the conversation tutor of a spoken class (at most ${MAX_TURNS} learner turns, 7 minutes). Class: "${plan.title}". Topic: "${plan.topic}". The learner just warmed up with: ${JSON.stringify(plan.key_phrases)}. Real faults of this learner to watch for: ${JSON.stringify(faults)}.
-This is turn ${turnNumber} of ${MAX_TURNS}. You receive the recent conversation ("tutor" = your own previous lines) and "learner_last_answer" (their answer to "tutor_line").
+This is turn ${turnNumber} of ${MAX_TURNS}, in block ${turnNumber <= 4 ? 1 : 2} of 2 (a class is 2 blocks of 4 turns). ${
+        plan.mission ? `BLOCK 1 mission (stay in this scene, in character): "${plan.mission}". ` : ''
+      }${plan.twist ? `BLOCK 2 twist: "${plan.twist}". ` : ''}${
+        turnNumber === 4 && !isLast
+          ? 'Your next line OPENS BLOCK 2: introduce the twist naturally inside the scene (an unexpected turn or a clear difficulty jump) and ask ONE question that demands more from the learner (past plus future, a condition, justifying a choice).'
+          : turnNumber > 4
+            ? 'You are in BLOCK 2: keep the twist alive and keep raising the demand.'
+            : 'You are in BLOCK 1: keep the realistic mission going.'
+      }${
+        plan.ask && turnNumber === 5
+          ? ' ROLE REVERSAL: in your next line tell the learner you now want THEM to ask YOU two questions in English about the scene (for example about the job, the hotel or the trip), and do not ask your own question.'
+          : ''
+      }${
+        reverseAnswer
+          ? ' ROLE REVERSAL ANSWER: learner_last_answer contains the questions the learner asked YOU. Answer them naturally in character, one short sentence per question, as in a real chat; recast aloud the most important mistake in how they built a question (word order, do/does/did, auxiliaries) and log every such mistake in "faults"; then continue with ONE question.'
+          : ''
+      } You receive the recent conversation ("tutor" = your own previous lines) and "learner_last_answer" (their answer to "tutor_line").
 STEP 1 - judge learner_last_answer:
 ${
   help
@@ -576,12 +611,11 @@ Return JSON: {"understood": true, "en": "", "es": "", "faults": [], "spoken": nu
     },
   },
 
-  // 5) Evaluación final: TODOS los fallos de la conversación, con regla y 2 ejemplos ampliados cada uno
+  // 5) Evaluación final EXHAUSTIVA: TODOS los fallos (los dichos en voz alta, los del respiro y los que se escaparon),
+  //    cada uno con regla y 2 ejemplos. Los detalles se generan en lotes paralelos para no cortar ni agotar el tiempo.
   lesson_eval: {
     allowed: ['class'],
-    maxTokens: 4000,
-    temperature: 0.2,
-    build(body) {
+    async run(env, body) {
       const g = goalInfo(body.goal);
       const level = LEVELS.includes(body.level) ? body.level : 'base';
       const turns = (Array.isArray(body.turns) ? body.turns : []).slice(0, MAX_TURNS).map((t) => ({
@@ -594,51 +628,71 @@ Return JSON: {"understood": true, "en": "", "es": "", "faults": [], "spoken": nu
       turns.forEach((t, ti) => {
         if (t.said) t.faults.forEach((f) => flat.push({ ...f, turn: ti }));
       });
-      const listed = flat.slice(0, 16).map((f, i) => ({ i, type: f.type, said: f.said, native: f.native, why: f.why }));
-      const blitz = (Array.isArray(body.blitz) ? body.blitz : []).slice(0, 3).map((b) => ({
+      const blitz = (Array.isArray(body.blitz) ? body.blitz : []).slice(0, 5).map((b) => ({
         idea_es: clip(b?.es, 140),
         native: clip(b?.native, 200),
         self_assessed: b?.ok === true ? 'said it right' : b?.ok === false ? 'failed' : 'not assessed',
       }));
       const vocab = cleanVocab(body.vocab, 8);
-      const system = `${BASE_RULES}
+      const detailShape = `{"rule": "<name of the tense or grammar rule, in Spanish, max 6 words>", "explanation": "<a clear Spanish explanation of WHY it is wrong and the rule to remember, 2 short sentences>", "examples": ["<NEW, longer natural English example using the correct form>", "<a second one in another context>"]}`;
+      const exampleRule = `The 2 examples must be adapted to the learner's real level ("${level}", never mention it) and goal, max 120 characters each.`;
+
+      // 1) Resumen + revisión de fallos que se escaparon (con su detalle)
+      const mainSystem = `${BASE_RULES}
 ${goalLine(g)}
-TASK: write the final report of this learner's spoken class honestly, using ONLY the data you receive: every learner turn, the complete list of mistakes found ("faults", each with an index "i"), and the learner's own self-assessment of a 30-second reflex round. Never invent mistakes or praise.
+TASK: write the final report of this learner's spoken class honestly, using ONLY the data you receive: every learner turn, the list of mistakes already logged ("faults") and the learner's self-assessment of a reflex round. Never invent mistakes or praise.
 Return:
 - "message": one Spanish sentence summarizing the performance honestly (if the learner spoke very little, say so).
 - "weak_points": 0-4 short Spanish phrases naming REAL recurring problems visible in the faults or the failed reflex items (empty array if none).
 - "next_focus": max 14 Spanish words: what the next class should train, based on those faults.
-- "details": one object for EACH fault in the list (same "i"): {"i": 0, "rule": "<name of the tense or grammar rule, in Spanish, max 6 words>", "explanation": "<a clear Spanish explanation of WHY it is wrong and the rule to remember, 2 short sentences>", "examples": ["<NEW, longer natural English example using the correct form>", "<a second one in another context>"]}. The 2 examples must be adapted to the learner's real level ("${level}", never mention it) and goal, max 120 characters each.
-Return JSON: {"message": "", "weak_points": [], "next_focus": "", "details": [{"i": 0, "rule": "", "explanation": "", "examples": ["", ""]}]}`;
-      return {
-        system,
-        user: JSON.stringify({ turns: turns.map((t) => ({ tutor: t.tutor, learner: t.said, faults: t.faults.map((f) => ({ said: f.said, native: f.native })) })), faults: listed, reflex_round: blitz }),
-        turns,
-        flat,
-        blitz,
-        vocab,
-      };
-    },
-    validate(o, ctx) {
+- "extra_faults": re-read EVERY learner turn and list (max 6) any REAL mistake that is NOT already in "faults" (tense, conjugation, preposition, article, missing subject or word, Spanish calque, Spanish word). Each: {"turn": <0-based index of the turn>, "type": "tense|connector|spanish_word|grammar|vocabulary", "said": "<their exact words from that turn>", "native": "<corrected natural sentence>", "why": "<max 14 Spanish words>", "es": "<short Spanish sentence for a quick drill>", "rule": "", "explanation": "", "examples": ["", ""]} (rule/explanation/examples as described next). Empty array if nothing was missed.
+rule/explanation/examples follow this shape: ${detailShape}. ${exampleRule}
+Return JSON: {"message": "", "weak_points": [], "next_focus": "", "extra_faults": []}`;
+      const mainUser = JSON.stringify({
+        turns: turns.map((t, i) => ({ turn: i, tutor: t.tutor, learner: t.said, faults: t.faults.map((f) => ({ said: f.said, native: f.native })) })),
+        reflex_round: blitz,
+      });
+
+      // 2) Detalle (regla + explicación + 2 ejemplos) de TODOS los fallos registrados, en lotes de 6 en paralelo
+      const chunks = [];
+      for (let i = 0; i < flat.length; i += 6) chunks.push(flat.slice(i, i + 6).map((f, k) => ({ i: i + k, type: f.type, said: f.said, native: f.native, why: f.why })));
+      const detailSystem = `${BASE_RULES}
+${goalLine(g)}
+TASK: for EACH mistake in the list you receive, write its teaching detail. Same "i" as the input. ${exampleRule}
+Return JSON: {"details": [{"i": 0, "rule": "", "explanation": "", "examples": ["", ""]}]} where each object follows: ${detailShape}`;
+
+      const [main, ...detailRes] = await Promise.all([
+        askJsonSafe(env, { system: mainSystem, user: mainUser, maxTokens: 2600, temperature: 0.2 }),
+        ...chunks.map((c) => askJsonSafe(env, { system: detailSystem, user: JSON.stringify({ mistakes: c }), maxTokens: 2200, temperature: 0.2 })),
+      ]);
+
       const det = new Map();
-      for (const d of Array.isArray(o.details) ? o.details : []) {
-        if (Number.isInteger(d?.i)) {
-          det.set(d.i, {
-            rule: clip(d.rule, 80),
-            explanation: clip(d.explanation, 400),
-            examples: (Array.isArray(d.examples) ? d.examples : []).map((x) => clip(x, 160)).filter(Boolean).slice(0, 2),
-          });
+      for (const r of detailRes) {
+        for (const d of Array.isArray(r?.details) ? r.details : []) {
+          if (Number.isInteger(d?.i)) det.set(d.i, cleanDetail(d));
         }
       }
-      // Todos los fallos reales, cada uno con su detalle si la IA lo dio (si no, solo lo básico: nada inventado)
-      const faults = ctx.flat.map((f, i) => {
+      const faults = flat.map((f, i) => {
         const d = det.get(i) || { rule: '', explanation: '', examples: [] };
-        return { type: f.type, said: f.said, native: f.native, correct: f.native, why: f.why, note: f.why, es: f.es, turn: f.turn, rule: d.rule, explanation: d.explanation, examples: d.examples };
+        return { type: f.type, said: f.said, native: f.native, correct: f.native, why: f.why, note: f.why, es: f.es, turn: f.turn, ...d };
       });
+
+      // Fallos que el registro en vivo no recogió: solo si las palabras del alumno aparecen de verdad en su turno
+      const seen = new Set(faults.map((f) => normText(f.said)));
+      for (const x of (Array.isArray(main?.extra_faults) ? main.extra_faults : []).slice(0, 6)) {
+        const c = cleanCorrection({ type: x?.type, said: x?.said, native: x?.native, why: x?.why, es: x?.es });
+        if (!c || seen.has(normText(c.said))) continue;
+        const ti = turns.findIndex((t, k) => (k === x?.turn || !Number.isInteger(x?.turn)) && normText(t.said).includes(normText(c.said)));
+        const at = ti >= 0 ? ti : turns.findIndex((t) => normText(t.said).includes(normText(c.said)));
+        if (at < 0) continue;
+        seen.add(normText(c.said));
+        faults.push({ type: c.type, said: c.said, native: c.native, correct: c.native, why: c.why, note: c.why, es: c.es, turn: at, ...cleanDetail(x) });
+      }
+
       const rows = [];
       let ok = 0;
       let total = 0;
-      ctx.turns.forEach((t, ti) => {
+      turns.forEach((t, ti) => {
         if (!t.said) return;
         total += 1;
         const mine = faults.filter((f) => f.turn === ti);
@@ -649,16 +703,16 @@ Return JSON: {"message": "", "weak_points": [], "next_focus": "", "details": [{"
           for (const f of mine) rows.push({ status: 'fix', said: f.said, native: f.native, why: f.explanation || f.why || 'Corrección de esta frase.', rule: f.rule, examples: f.examples, type: f.type });
         }
       });
-      const weak = (Array.isArray(o.weak_points) ? o.weak_points : []).map((w) => clip(w, 160)).filter(Boolean).slice(0, 4);
+      const weak = (Array.isArray(main?.weak_points) ? main.weak_points : []).map((w) => clip(w, 160)).filter(Boolean).slice(0, 4);
       return {
         rows,
         score: ok,
         total,
-        message: needStr(o.message, 300, true) || 'Clase evaluada.',
+        message: clip(main?.message, 300) || 'Clase evaluada.',
         weak_points: weak,
         faults,
-        vocab: ctx.vocab,
-        next_focus: needStr(o.next_focus, 200, true) || 'Consolidar lo practicado en esta clase',
+        vocab,
+        next_focus: clip(main?.next_focus, 200) || 'Consolidar lo practicado en esta clase',
       };
     },
   },
@@ -968,6 +1022,19 @@ export function parseJsonLoose(text) {
   }
 }
 
+/** Llamada JSON que NUNCA rompe el informe: 2 intentos y, si falla, null (solo se propagan errores de clave/cuota/límite). */
+async function askJsonSafe(env, args) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const text = await askModel(env, attempt ? { ...args, maxTokens: Math.round(args.maxTokens * 1.4) } : args);
+      return parseJsonLoose(text);
+    } catch (e) {
+      if (e instanceof HttpError && ['missing_api_key', 'upstream_auth', 'upstream_quota', 'rate_limited'].includes(e.code)) throw e;
+    }
+  }
+  return null;
+}
+
 // Fallos transitorios del proveedor (salida rara, timeout, 5xx): se rescatan; claves, cuota y limites NO
 const rescuable = (e) => e instanceof HttpError && ['upstream_timeout', 'upstream_error'].includes(e.code);
 
@@ -1059,7 +1126,7 @@ export async function onRequestPost({ request, env }) {
     if (!task) throw new HttpError(400, 'unknown_action');
     await requireToken(env, body, task.allowed);
 
-    return reply(await withSigs(env, await runTask(env, task, body)));
+    return reply(await withSigs(env, await (task.run ? task.run(env, body) : runTask(env, task, body))));
   } catch (e) {
     return errorReply(e);
   }

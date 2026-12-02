@@ -4,7 +4,7 @@ import { Bolt, Check, Close, Speaker } from './Icons';
 
 const SECONDS = 5;
 
-/** Frases de la ronda: los 2-3 fallos REALES de la conversación (idea en español → solución nativa), variando el tipo. */
+/** Frases de la ronda: hasta 5 de los fallos REALES de toda la clase (idea en español → solución nativa), variando el tipo. */
 export function buildBlitzItems(turns) {
   const all = [];
   const seen = new Set();
@@ -21,16 +21,16 @@ export function buildBlitzItems(turns) {
   const items = [];
   const types = new Set();
   for (const it of all) {
-    if (items.length < 3 && !types.has(it.type)) {
+    if (items.length < 5 && !types.has(it.type)) {
       items.push(it);
       types.add(it.type);
     }
   }
-  for (const it of all) if (items.length < 3 && !items.includes(it)) items.push(it);
+  for (const it of all) if (items.length < 5 && !items.includes(it)) items.push(it);
   return items;
 }
 
-// Fase 3 · ⚡ Ronda Relámpago de Reflejos (30 s, coste 0 €): cuenta atrás de 5 s por frase y autoevaluación.
+// Fase 3 · ⚡ Ronda Relámpago de Reflejos (hasta 5 frases, coste 0 €): cuenta atrás de 5 s por frase y autoevaluación.
 export default function BlitzRound({ items, onFinish }) {
   const { speak } = useSpeechSynthesis();
   const [started, setStarted] = useState(false);
@@ -75,7 +75,7 @@ export default function BlitzRound({ items, onFinish }) {
           <Bolt width={14} height={14} /> Coste 0 €
         </p>
         <h3 id="blitz-title" className="mt-2 text-xl font-bold">
-          ⚡ Ronda Relámpago de Reflejos · 30s
+          ⚡ Ronda Relámpago de Reflejos · hasta 5 frases
         </h3>
         <p className="mt-1 text-sm text-soft">Pon a prueba los fallos que acabas de cometer: tienes 5 segundos por frase.</p>
       </header>
