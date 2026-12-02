@@ -1,5 +1,6 @@
 import { FORMSPREE_URL, KEYS } from '../config';
 import { DEMO } from './demo';
+import { goalLabel } from './session';
 
 // Cada contacto se guarda SIEMPRE en localStorage (respaldo) y, si hay URL de
 // Formspree configurada, se envía además a tu formulario. Los que fallen
@@ -49,6 +50,59 @@ async function post(entry) {
   return res.ok;
 }
 
+// ── Valoración del alumno (Evaluación Final): se envía en silencio y, si falla, se reintenta al abrir la app ──
+function readRatings() {
+  try {
+    return JSON.parse(localStorage.getItem(KEYS.ratings) || '[]');
+  } catch {
+    return [];
+  }
+}
+const writeRatings = (list) => {
+  try {
+    localStorage.setItem(KEYS.ratings, JSON.stringify(list));
+  } catch {
+    /* nada */
+  }
+};
+const postRating = async (r) =>
+  (
+    await fetch(FORMSPREE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ tipo: 'Valoracion_Alumno', _subject: 'SpeakRuta · Valoración del alumno', estrellas: r.stars, comentario: r.comment, objetivo: r.goal, sesion: r.session, fecha: r.at }),
+    })
+  ).ok;
+
+export async function submitRating({ stars, comment, sessionNumber }) {
+  if (DEMO) return;
+  const r = { stars, comment: String(comment || '').trim().slice(0, 300), goal: goalLabel() || 'sin objetivo', session: sessionNumber, at: new Date().toISOString(), synced: false };
+  const list = [...readRatings(), r];
+  writeRatings(list);
+  if (!FORMSPREE_URL) return;
+  try {
+    r.synced = await postRating(r);
+  } catch {
+    r.synced = false;
+  }
+  writeRatings(list);
+}
+
+async function flushRatings() {
+  const list = readRatings();
+  let changed = false;
+  for (const r of list) {
+    if (r.synced) continue;
+    try {
+      r.synced = await postRating(r);
+      changed = changed || r.synced;
+    } catch {
+      break;
+    }
+  }
+  if (changed) writeRatings(list);
+}
+
 export const isFormspreeConfigured = () => Boolean(FORMSPREE_URL);
 
 /**
@@ -92,6 +146,7 @@ export async function submitContact({ source, channel, contact, extra = {} }) {
 export async function flushPending() {
   if (DEMO) return;
   if (!FORMSPREE_URL) return;
+  flushRatings();
   const list = read();
   let changed = false;
   for (const entry of list) {

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import useSpeechSynthesis from '../hooks/useSpeechSynthesis';
 import Confetti from './Confetti';
+import RatingCard from './RatingCard';
 import { ThinkingBubble } from './TutorBubble';
 import { Arrow, Download, Lock, Repeat, Speaker } from './Icons';
 
@@ -171,6 +172,9 @@ export default function FinalEvaluation({ evaluation, sessionNumber, locked, nex
           <Repeat width={16} height={16} /> Repetir la práctica de esta sesión
         </button>
       </div>
+
+      {/* Valoración rápida: solo aquí, debajo de los botones del PDF y del Plan Pro */}
+      <RatingCard sessionNumber={sessionNumber} />
     </section>
   );
 }
