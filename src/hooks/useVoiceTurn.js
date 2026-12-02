@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as engine from '../lib/audioEngine';
 import { transcribeAudio } from '../lib/transcribe';
 import { browserSpeak, cancelBrowserSpeech } from './useSpeechSynthesis';
+import { DEMO } from '../lib/demo';
 
 // Margen entre cortar la voz del tutor y abrir el micro (el audio de iOS tarda en cambiar de reproducir a grabar)
 const SETTLE_MS = 350;
@@ -50,6 +51,10 @@ export default function useVoiceTurn({ text, onSubmit }) {
   }
 
   async function speakTutor() {
+    if (DEMO) {
+      setPhase('idle'); // modo admin: sin voz ni micro
+      return;
+    }
     const my = ++genRef.current;
     abortRec();
     setError('');
@@ -68,6 +73,10 @@ export default function useVoiceTurn({ text, onSubmit }) {
   }
 
   async function listen(my) {
+    if (DEMO) {
+      setPhase('idle');
+      return;
+    }
     setError('');
     setHeard('');
     setLevel(0);

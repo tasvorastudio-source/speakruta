@@ -1,4 +1,5 @@
 import { FORMSPREE_URL, KEYS } from '../config';
+import { DEMO } from './demo';
 
 // Cada contacto se guarda SIEMPRE en localStorage (respaldo) y, si hay URL de
 // Formspree configurada, se envía además a tu formulario. Los que fallen
@@ -56,6 +57,7 @@ export const isFormspreeConfigured = () => Boolean(FORMSPREE_URL);
  * @returns {Promise<{ok:boolean, synced:boolean}>}
  */
 export async function submitContact({ source, channel, contact, extra = {} }) {
+  if (DEMO) return { ok: true, synced: true }; // modo admin: no se guarda ni se envía nada
   const clean = contact.trim();
   const list = read();
   let entry = list.find((e) => e.source === source && e.contact.toLowerCase() === clean.toLowerCase());
@@ -88,6 +90,7 @@ export async function submitContact({ source, channel, contact, extra = {} }) {
 
 /** Reintenta enviar los contactos pendientes (se llama al abrir la app). */
 export async function flushPending() {
+  if (DEMO) return;
   if (!FORMSPREE_URL) return;
   const list = read();
   let changed = false;

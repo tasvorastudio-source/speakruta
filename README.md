@@ -87,3 +87,6 @@ src/components/…                            # UI
 ## Prueba gratuita (candado anti-refresco)
 Requiere el KV `LIMITS`. El diagnóstico gratis y la primera clase se consumen al EMPEZAR, por dispositivo y por IP (de por vida).
 Variables opcionales: `FREE_DIAGNOSES_PER_DEVICE`, `FREE_DIAGNOSES_PER_IP`, `FREE_CLASSES_PER_DEVICE`, `FREE_CLASSES_PER_IP` (por defecto 1) y `FREE_TRIAL_LOCK=off` para desactivarlo en pruebas.
+
+## Modo admin `?demo=1`
+Abre la web con `?demo=1` para ver una barra "🛠️ Admin Preview (0 € API)" que salta a cualquier fase (diagnóstico, calentamiento, bloques, respiro, relámpago, PDF final, sesión #2, modal Pro) con datos de prueba. No llama a OpenAI, Groq ni Formspree, ni usa micro.

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { callTutor } from '../lib/tutorApi';
+import { DEMO_DIAG_ANSWERS } from '../lib/demo';
 import ConversationTurn from './ConversationTurn';
 import { ThinkingBubble } from './TutorBubble';
 import TutorErrorCard from './TutorErrorCard';
@@ -118,6 +119,7 @@ export default function DiagnosisChat({ onComplete, onMicBlocked, micEpoch, init
               ) : null
             }
             onAnswer={answer}
+            demoAnswer={DEMO_DIAG_ANSWERS[history.length]}
             onMicBlocked={onMicBlocked}
             resumeKey={micEpoch}
           />

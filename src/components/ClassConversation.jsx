@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { callTutor } from '../lib/tutorApi';
+import { DEMO_CHAT_LINES, DEMO_TURNS } from '../lib/demo';
 import useSpeechSynthesis from '../hooks/useSpeechSynthesis';
 import ConversationTurn from './ConversationTurn';
 import CorrectionChip from './CorrectionChip';
@@ -39,10 +40,11 @@ function Closing({ line, correction, vocab, onContinue }) {
 
 // Fase 2 · Conversación real: 8 turnos / ~10 minutos en 2 bloques de 4 (respiro con los fallos clave entre ambos). El tutor reacciona distinto cada vez, sigue el hilo
 // y corrige al vuelo. TODOS los fallos de cada respuesta se guardan para la evaluación y el PDF.
-export default function ClassConversation({ plan, profile, onFinish, onMicBlocked, micEpoch }) {
-  const [turns, setTurns] = useState([]); // turnos aceptados [{tutor, learner, faults, correction, vocab, signals}]
-  const [base, setBase] = useState(plan.opener); // la línea del tutor que se está contestando
-  const [say, setSay] = useState({ ...plan.opener, clarify: false });
+export default function ClassConversation({ plan, profile, onFinish, onMicBlocked, micEpoch, demoStart }) {
+  const [turns, setTurns] = useState(() => (demoStart ? DEMO_TURNS.slice(0, BLOCK) : [])); // turnos aceptados [{tutor, learner, faults, correction, vocab, signals}]
+  const demoNext = DEMO_CHAT_LINES[BLOCK - 1];
+  const [base, setBase] = useState(demoStart === 'block2' ? demoNext : plan.opener); // la línea del tutor que se está contestando
+  const [say, setSay] = useState({ ...(demoStart === 'block2' ? demoNext : plan.opener), clarify: false });
   const [lastCorrection, setLastCorrection] = useState(null);
   const [vocabNote, setVocabNote] = useState([]);
   const [lastAnswer, setLastAnswer] = useState('');
@@ -50,7 +52,7 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
   const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const [closing, setClosing] = useState(null);
-  const [breakInfo, setBreakInfo] = useState(null); // respiro entre bloques {faults, next}
+  const [breakInfo, setBreakInfo] = useState(() => (demoStart === 'break' ? { faults: topFaults(DEMO_TURNS.slice(0, BLOCK)), next: DEMO_CHAT_LINES[BLOCK - 1] } : null)); // respiro entre bloques {faults, next}
   const breakStart = useRef(0);
   const [remaining, setRemaining] = useState(MAX_MS);
   const startRef = useRef(Date.now());
@@ -197,6 +199,7 @@ export default function ClassConversation({ plan, profile, onFinish, onMicBlocke
               ) : null
             }
             onAnswer={answer}
+            demoAnswer={DEMO_TURNS[turns.length]?.learner}
             onMicBlocked={onMicBlocked}
             resumeKey={micEpoch}
             onVocab={(items) => {

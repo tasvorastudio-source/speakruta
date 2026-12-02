@@ -11,6 +11,8 @@ import { notifyProInterest } from './lib/contacts';
 import SessionBar from './components/SessionBar';
 import GoalPicker from './components/GoalPicker';
 import GoalChip from './components/GoalChip';
+import AdminPreview from './components/AdminPreview';
+import { DEMO, DEMO_DIAG_ANSWERS, DEMO_DIAG_QUESTIONS, DEMO_DIAG_RESULT, DEMO_EVAL, DEMO_TURNS, demoPlan } from './lib/demo';
 import DiagnosisChat from './components/DiagnosisChat';
 import EmailGate from './components/EmailGate';
 import DiagnosisResult from './components/DiagnosisResult';
@@ -166,6 +168,9 @@ export default function App() {
   const sessionCtx = useRef({ past: [], profile: null });
   const classStarted = useRef(null); // nº de sesión cuyo token de clase ya se abrió (no contar dos veces)
   const [convKey, setConvKey] = useState(0);
+  const [demoStart, setDemoStart] = useState(''); // modo admin: dónde empieza la conversación
+  const [demoAt, setDemoAt] = useState('');
+  const [diagKey, setDiagKey] = useState(0);
 
   // Sesión siguiente, generada con los fallos que acaba de tener el usuario
   const nextPlanRef = useRef(null);
@@ -202,6 +207,7 @@ export default function App() {
       boot.sess = startSession('diag');
       // La prueba gratuita queda consumida desde el inicio (no al terminar)
       boot.sess.then(() => {
+        if (DEMO) return;
         try {
           localStorage.setItem(KEYS.freeUsed, new Date().toISOString());
         } catch {
@@ -238,7 +244,7 @@ export default function App() {
     setStartSlow('');
     // Respaldo local del candado: la prueba gratuita ya se consumió en este navegador (el servidor lo comprueba además por IP y dispositivo)
     try {
-      if (!UNLOCK_ALL && !bootRef.current && localStorage.getItem(KEYS.freeUsed)) {
+      if (!DEMO && !UNLOCK_ALL && !bootRef.current && localStorage.getItem(KEYS.freeUsed)) {
         setStartCode('limit_diagnosis');
         setStartError(friendlyError('limit_diagnosis'));
         return;
@@ -246,13 +252,13 @@ export default function App() {
     } catch {
       /* sin almacenamiento: manda el servidor */
     }
-    if (!supportsRecording) {
+    if (!DEMO && !supportsRecording) {
       setGate('unsupported');
       return;
     }
     setStartingAudio(true); // feedback visual inmediato (síncrono, antes de cualquier espera)
     resetDoubts();
-    const audioP = initAudio({
+    const audioP = DEMO ? Promise.resolve('ok') : initAudio({
       onSlow: (why) =>
         setStartSlow(why === 'permission' ? 'Esperando tu permiso: pulsa «Permitir» en el aviso del navegador.' : 'El micrófono tarda en responder…'),
     }); // dentro del toque del usuario
@@ -459,6 +465,48 @@ export default function App() {
     openSession(sessionNumber, sessionCtx.current.past, sessionCtx.current.profile);
   };
 
+  // ── Modo admin ?demo=1: salta a cualquier fase con datos de prueba (0 € de API) ──
+  const demoJump = (target) => {
+    setDemoAt(target);
+    setGate(null);
+    setPaywall(false);
+    if (target === 'diag') {
+      diagnosisHistory.current = [];
+      setFirstQuestion(DEMO_DIAG_QUESTIONS[0]);
+      setDiagKey((k) => k + 1);
+      setPhase('diagnosis');
+      return;
+    }
+    const a = buildAnalysis(
+      DEMO_DIAG_RESULT,
+      DEMO_DIAG_ANSWERS.map((x, i) => ({ q: DEMO_DIAG_QUESTIONS[i].en, a: x, help: false, vocab: [] })),
+    );
+    setAnalysis(a);
+    planPromise.current = null;
+    const second = target === 'session2';
+    const n = second ? 2 : 1;
+    const p = demoPlan(n);
+    sessionCtx.current = { past: second ? [{ n: 1, title: demoPlan(1).title, score: 1, total: 8, weak_points: DEMO_EVAL.weak_points, next_focus: DEMO_EVAL.next_focus }] : [], profile: baseProfile(a) };
+    nextPlanRef.current = null;
+    setNextPlan(null);
+    setSessionNumber(n);
+    setPlan(p);
+    setPlanError(null);
+    setTurns(target === 'blitz' || target === 'pdf' ? DEMO_TURNS : []);
+    setBlitzItems(target === 'blitz' ? buildBlitzItems(DEMO_TURNS) : []);
+    setClassVocab([]);
+    setEvaluation(target === 'pdf' ? DEMO_EVAL : null);
+    setEvalError(null);
+    setDemoStart(target === 'break' ? 'break' : target === 'block2' ? 'block2' : '');
+    setConvKey((k) => k + 1);
+    setPhase(target === 'pro' ? 'result' : 'session');
+    if (target === 'pro') {
+      setPaywall(true);
+      return;
+    }
+    setStep({ warmup: 'A', block1: 'B', break: 'B', block2: 'B', blitz: 'C', pdf: 'D', session2: 'A' }[target] || 'A');
+  };
+
   const inSession = phase === 'session';
   const barLabel = phase === 'result' || inSession ? '' : 'Diagnóstico';
   const progress = inSession ? STEP_PROGRESS[step] : 0;
@@ -466,6 +514,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
+      {DEMO && <AdminPreview onJump={demoJump} current={demoAt} />}
+      <div className={DEMO ? 'pt-8' : ''} />
       <SessionBar
         label={barLabel}
         sessionNumber={phase === 'result' || inSession ? sessionNumber : null}
@@ -479,7 +529,7 @@ export default function App() {
       <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 pb-16 sm:py-10">
         {phase === 'intro' && <Intro onStart={startTalking} busy={startingAudio} slow={startSlow} error={startError} errorCode={startCode} onPro={openPaywall} onPrivacy={() => setPrivacy(true)} />}
 
-        {phase === 'diagnosis' && <DiagnosisChat onComplete={onDiagnosisDone} onMicBlocked={() => setGate('denied')} micEpoch={micEpoch} initialQuestion={firstQuestion} />}
+        {phase === 'diagnosis' && <DiagnosisChat key={diagKey} onComplete={onDiagnosisDone} onMicBlocked={() => setGate('denied')} micEpoch={micEpoch} initialQuestion={firstQuestion} />}
 
         {phase === 'email' && (
           <EmailGate getAnalysis={() => analysisPromise.current} onDone={() => setPhase('result')} onPrivacy={() => setPrivacy(true)} />
@@ -529,6 +579,7 @@ export default function App() {
                     onFinish={onConversationDone}
                     onMicBlocked={() => setGate('denied')}
                     micEpoch={micEpoch}
+                    demoStart={demoStart}
                   />
                 )}
                 {step === 'C' && <BlitzRound items={blitzItems} onFinish={(results) => runEvaluation(turns, results, classVocab)} />}

@@ -1,5 +1,6 @@
 // Cliente de la Cloudflare Function /api/tutor (cerebro IA).
 import { addSigs, getDeviceId, getGoal, getToken, setToken } from './session';
+import { DEMO, demoTutor } from './demo';
 
 export class TutorError extends Error {
   constructor(code, detail = '') {
@@ -13,6 +14,7 @@ export class TutorError extends Error {
 const KIND_OF = { diagnosis_turn: 'diag', diagnosis_result: 'diag', chat_turn: 'class', lesson_eval: 'class' };
 
 export async function callTutor(action, payload = {}) {
+  if (DEMO) return demoTutor(action, payload); // modo admin ?demo=1: datos de prueba, sin llamar a la IA
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 35000);
   try {

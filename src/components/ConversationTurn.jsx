@@ -6,6 +6,7 @@ import LifeSaverButton from './LifeSaverButton';
 import MicHelp from './MicHelp';
 import TurnIndicator from './TurnIndicator';
 import { Mic, Speaker } from './Icons';
+import { DEMO } from '../lib/demo';
 
 const STATUS = {
   speaking: { label: 'El tutor está hablando…', sub: 'Cuando termine, tu micro se activará solo.' },
@@ -20,7 +21,7 @@ const STATUS = {
  * se envía tras una pausa de 1,8 s. Sin cuadro de texto. Solo hay dos rescates discretos:
  * "Ya terminé" (por si hay ruido) y "Me interrumpieron (reiniciar turno)".
  */
-export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, onAnswer, onMicBlocked, resumeKey, onVocab }) {
+export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, onAnswer, onMicBlocked, resumeKey, onVocab, demoAnswer }) {
   const [help, setHelp] = useState(false);
   const [needsTap, setNeedsTap] = useState(false);
   const helpRef = useRef(false);
@@ -128,6 +129,17 @@ export default function ConversationTurn({ tutorEn, tutorEs, top, mid, bottom, o
           <p className="rounded-2xl border border-dashed border-primary/40 bg-primary/5 px-4 py-3 text-base italic" data-testid="heard">
             “{v.heard}”
           </p>
+        )}
+
+        {DEMO && (
+          <button
+            type="button"
+            onClick={() => onAnswer(demoAnswer || 'I think it is a great opportunity for my career and I would like to learn more.', false, { confidence: 0.85, secondsBeforeSpeaking: 1.5, speakingSeconds: 6 })}
+            className="btn-ghost mx-auto flex !min-h-[40px] !px-4 !py-2 text-sm"
+            data-testid="demo-answer"
+          >
+            🛠️ Simular mi respuesta (sin micro)
+          </button>
         )}
 
         {/* Rescates discretos: sin botón de pausa */}
