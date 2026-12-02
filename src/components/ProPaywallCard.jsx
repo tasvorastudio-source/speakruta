@@ -105,6 +105,9 @@ export default function ProPaywallCard({ onClose, routeLabel, nextSession, nextT
 
             <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4">
               <p className="font-display text-4xl font-extrabold text-gradient">{PRO_PRICE}</p>
+              <p className="mt-1 text-sm">
+                Como tener el mejor profesor particular disponible 24/7, sin vergüenza ni juicios para contarle lo que quieras, por menos de lo que cuesta media clase presencial.
+              </p>
               <p className="mt-1 text-sm font-semibold">Sin cobros anuales sorpresa de 60 € o 125 €. Pagas mes a mes y cancelas en 1 clic.</p>
               <ul className="mt-3 space-y-1.5 text-sm">
                 {PERKS.map((p) => (

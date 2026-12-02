@@ -65,6 +65,9 @@ function Intro({ onStart, busy, slow, error, onPrivacy }) {
         <p className="mx-auto max-w-md text-lg text-soft">
           Mantén una charla de 4 preguntas con tu tutor IA y descubre tus 3 puntos ciegos al hablar. Sin registro para empezar.
         </p>
+        <p className="mx-auto max-w-md text-sm font-medium" data-testid="value-prop">
+          Como tener el mejor profesor particular disponible 24/7, sin vergüenza ni juicios para contarle lo que quieras, por menos de lo que cuesta media clase presencial ({PRO_PRICE}).
+        </p>
 
         <GoalPicker value={goal} custom={custom} onChange={setGoalState} onCustomChange={setCustom} />
 

@@ -173,13 +173,17 @@ export function isHelpRequest(answer) {
 const wordCount = (s) => wordsOf(s).length;
 const SHORT_LIMIT = 8; // menos de 8 palabras (y sin ser petición de ayuda) = hay que animar a hablar más
 
+// Alfabetos no latinos (chino, arabe, cirilico...): se trata con cercania, nunca como error tecnico
+const FOREIGN_SCRIPT = /[\u0370-\u03ff\u0400-\u052f\u0590-\u06ff\u0900-\u0dff\u0e00-\u0eff\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+const isForeign = (s) => FOREIGN_SCRIPT.test(String(s || ''));
+
 const HELP_FALLBACK = {
   en: "No worries, let's make it easier. Start with just one simple sentence, for example: \"I usually...\". What do you think?",
   es: 'Tranquilo, lo hacemos más fácil. Empieza con una frase sencilla, por ejemplo: «Normalmente yo...». Tú puedes.',
 };
 const REPEAT_FALLBACK = {
-  en: "Sorry, I didn't catch that. Could you say it again out loud?",
-  es: 'Perdona, no te he oído bien. ¿Puedes repetirlo en voz alta?',
+  en: "Ha, I love the energy! Let's try that in English, just a short sentence. You can start with: \"I think...\".",
+  es: '¡Me encanta la energía! Probemos en inglés, con una frase cortita. Puedes empezar con: «I think...».',
 };
 const MORE_FALLBACK = {
   en: 'Come on, loosen up a bit! Tell me why, or give me an example.',
@@ -225,7 +229,9 @@ Rules that always apply:
 - The learner's words come from speech-to-text (Whisper): ignore punctuation and capitalization. Spanish words the learner mixed into English may appear in Spanish spelling; flag a Spanish word only when you are reasonably sure.
 - "speech_signals" (if present) are real measurements: transcription_confidence (0-1, low can mean unclear speech or noise), seconds_before_speaking, words_per_minute. Use them only as secondary evidence and never claim pronunciation problems without support.
 - English text meant for the learner must sound natural and spoken, using common words. Every spoken English message is 2-3 short sentences and at most ${MAX_TUTOR_CHARS} characters.
-- Explanations for the learner are written in Spanish (neutral, friendly, using "tú").`;
+- Explanations for the learner are written in Spanish (neutral, friendly, using "tú").
+- PERSONALITY (always): you are the best private tutor in the world: an elite teacher who is also super close, warm and human. You listen to every detail the learner shares and react to it like someone who really cares. Patient, ZERO judgment: the learner must feel free to tell you anything about their life without shame, and you never make them feel silly for a mistake, a silence or a joke. But you are demanding about tenses and mistakes: you correct them on the spot, naturally, and you vary your wording every time (never the same formula twice).
+- If the learner speaks Spanish or any other language, makes a joke, or says something off-topic, NEVER treat it as an error: answer with warmth and humor, then lead them gently to try it in English with an easy hint. That turn is not lost.`;
 
 const GREETING_STYLES = ['warm and relaxed', 'cheerful and energetic', 'calm and friendly', 'casual, like a friend', 'curious and welcoming'];
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -243,17 +249,21 @@ const TASKS = {
       const pending = body.pending ? cleanEntry(body.pending) : null;
       if (pending && !pending.tutor_question) throw new HttpError(400, 'bad_pending');
       const accepted = history.length;
-      const help = Boolean(pending && isHelpRequest(pending.learner_answer));
+      const help = Boolean(pending && (isHelpRequest(pending.learner_answer) || isForeign(pending.learner_answer)));
       const gibberish = Boolean(pending && !help && looksUnintelligible(pending.learner_answer));
+      const tries = Math.max(0, Math.min(3, parseInt(body.tries, 10) || 0)); // intentos ya hechos con esta misma pregunta
+      const nudge = Boolean(pending && !help && !gibberish && tries < 1 && wordCount(pending.learner_answer) < SHORT_LIMIT);
       const isFinal = Boolean(pending) && accepted + 1 >= 4;
       const nextNumber = accepted + (pending ? 2 : 1);
 
-      const judging = pending && help
+      const judging = pending && nudge
+        ? `STEP 1 - the learner gave a very short answer (fewer than ${SHORT_LIMIT} words). Do NOT accept it yet: set "understood" false, "done" false, "difficulty" "same", "vocab" []. "en" = a warm reaction to what they said (max 8 words) + actively encourage them to say more, in a varied friendly way, for example "Come on, loosen up a bit! Tell me why, or give me an example..." about the SAME question (2 short sentences, no new topic). "es" = Spanish translation including the nudge "¡Venga, suéltate un poco más! Cuéntame por qué o ponme un ejemplo...".`
+        : pending && help
         ? `STEP 1 - the learner said they do not know what to answer or do not understand (a request for help, NEVER nonsense and NEVER an error). Unblock them instantly: set "understood" false, "done" false, "difficulty" "down", "vocab" []. "en" = a warm, short reaction (max 6 words) + a SIMPLER version of the SAME question (do not change topic) + ONE quick example answer starter in English (e.g. "You can start like this: I usually..."), 2-3 short sentences. "es" = Spanish translation plus a one-line tip. Never refuse, never say you did not understand them.`
         : pending
         ? `STEP 1 - judge learner_last_answer (it answers the question in its "tutor_question"):
 - "understood": false if the answer is nonsense, a stray letter, noise, unrelated gibberish, or impossible to take as a real answer to the question. ${gibberish ? 'The system already detected this answer as unintelligible, so "understood" MUST be false.' : 'Short or weak answers that are real attempts are still understood=true.'}
-- If understood is false: "en" = one short, natural, friendly sentence (max 20 words) saying you did not catch that well and asking them to say their answer again out loud. Do not give hints, examples or sentence starters. "es" = Spanish translation. Set "done" false, "difficulty" "same", "vocab" [].
+- If understood is false: "en" = one short, warm, human line (max 30 words): react kindly to what they said (a joke deserves a smile; Spanish or another language is fine, never an error) and invite them to try the answer in English with ONE easy sentence starter as a hint. "es" = Spanish translation. Also set understood=false when the whole answer is in Spanish or another language. Set "done" false, "difficulty" "same", "vocab" [].
 - If understood is true: detect Spanish words or expressions the learner mixed into the English because they did not know the English. List each in "vocab" as {"es": "<what they said in Spanish>", "en": "<exact natural native English equivalent>"} (max 4; empty array if none; ignore names and loanwords that English really uses).`
         : 'There is no previous answer: skip the judging step and set "understood" true, "vocab" [].';
 
@@ -287,13 +297,16 @@ Return JSON: {"understood": true, "en": "", "es": "", "difficulty": "up|same|dow
         accepted_conversation: history,
         learner_last_answer: pending,
       });
-      return { system, user, history, pending, gibberish, help, nextNumber };
+      return { system, user, history, pending, gibberish, help, nudge, nextNumber };
     },
     validate(o, ctx) {
       const difficulty = DIFFICULTY.includes(o.difficulty) ? o.difficulty : 'same';
       if (ctx.help) {
         // "No sé qué responder": nunca se rechaza; pista + pregunta simplificada, sin contar la respuesta
         return { understood: false, help: true, en: clipSentence(orElse(o.en, 600, HELP_FALLBACK.en)), es: orElse(o.es, 500, HELP_FALLBACK.es), difficulty: 'down', vocab: [], done: false };
+      }
+      if (ctx.nudge) {
+        return { understood: false, nudge: true, en: clipSentence(orElse(o.en, 600, MORE_FALLBACK.en)), es: orElse(o.es, 500, MORE_FALLBACK.es), difficulty: 'same', vocab: [], done: false };
       }
       const understood = ctx.gibberish ? false : o.understood !== false;
       if (!understood) {
@@ -489,7 +502,7 @@ Return JSON: {"title": "", "goal": "", "focus": "", "topic": "", "warmup": {"for
       if (!pending || !pending.tutor_line) throw new HttpError(400, 'bad_pending');
       const turnNumber = Math.max(1, Math.min(MAX_TURNS, parseInt(body.turnNumber, 10) || 1));
       const isLast = Boolean(body.final) || turnNumber >= MAX_TURNS;
-      const help = isHelpRequest(pending.learner_answer);
+      const help = isHelpRequest(pending.learner_answer) || isForeign(pending.learner_answer);
       const gibberish = !help && looksUnintelligible(pending.learner_answer);
       const short = !help && !gibberish && wordCount(pending.learner_answer) < SHORT_LIMIT;
       const faults = cleanFaults(body.faults, 6);
@@ -503,7 +516,7 @@ ${
   help
     ? `- HELP REQUEST: the learner said they do not know what to answer or do not understand. This is NEVER nonsense and NEVER an error: set "understood" false, "faults" [], "spoken" null, "vocab" [], "done" false, "difficulty" "down". "en" = a warm short reaction + a SIMPLER version of your last question (same topic) + ONE quick example starter in English (2-3 short sentences). "es" = Spanish translation plus a one-line tip. Never refuse them.`
     : `- "understood": false if it is nonsense, a stray letter, noise, unrelated gibberish, or impossible to take as a real answer. ${gibberish ? 'The system already detected it as unintelligible, so "understood" MUST be false.' : 'Short or weak answers that are real attempts are understood=true.'}
-- If understood is false: "en" = one short, natural, friendly sentence saying you did not catch that and asking them to say it again out loud (no hints), "es" = translation, "faults" [], "spoken" null, "vocab" [], "done" false.`
+- If understood is false: "en" = one short, warm, human line: react kindly to what they said (a joke deserves a smile; Spanish or another language is fine, never an error) and invite them to try it in English with ONE easy sentence starter as a hint, "es" = translation. Also use understood=false when the whole answer is in Spanish or another language, "faults" [], "spoken" null, "vocab" [], "done" false.`
 }
 STEP 2 - if understood:
 - ZERO COMPLACENCY (strict): you are FORBIDDEN to ignore any grammar or tense mistake, even if the sentence is short and perfectly understandable. Whenever there is a mistake (verb tense, conjugation, preposition, article, missing subject, missing word, Spanish word or calque) you MUST point it out aloud in "en" and say how it sounds in natural native English, in a varied and natural way, BEFORE continuing the conversation, and you MUST log it in "faults". Only an answer with truly no mistakes gets no correction.
@@ -520,6 +533,7 @@ ${
     ? `- SHORT ANSWER RULE (strict): the learner said fewer than ${SHORT_LIMIT} words. Do NOT accept the idea and move on. After recasting any mistake (if there is one), actively push them to develop it: encourage them to say more with a varied, friendly line such as "Come on, loosen up a bit! Tell me why, or give me an example..." about the SAME topic, with no new topic. "es" must include the Spanish nudge "¡Venga, suéltate un poco más! Cuéntame por qué o ponme un ejemplo...". Still log every mistake in "faults".`
     : ''
 }
+- PERSONALITY IN CORRECTIONS: be exacting with tenses and mistakes but never cold: fix it on the fly in a natural, different way every time (a light joke, a quick "easy fix", a smile) and keep the conversation flowing.
 - ADAPT: if their answers are strong, make the follow-up more demanding ("difficulty": "up"); if they struggle or answer very briefly, simplify ("down"); otherwise "same".
 ${isLast ? '- THIS IS THE LAST TURN: set "done" true and make "en" a short warm closing in fresh words (max 110 characters, no question).' : '- "done" is false.'}
 - "es": faithful Spanish translation of "en".
@@ -542,7 +556,8 @@ Return JSON: {"understood": true, "en": "", "es": "", "faults": [], "spoken": nu
       if (!understood) {
         return { understood: false, en: clipSentence(orElse(o.en, 600, REPEAT_FALLBACK.en)), es: orElse(o.es, 500, REPEAT_FALLBACK.es), faults: [], correction: null, difficulty: 'same', vocab: [], done: false };
       }
-      const en = clipSentence(orElse(o.en, 800, ctx.isLast ? 'Thanks, that was a good class. See you next time!' : CHAT_FALLBACK.en), ctx.isLast ? 140 : MAX_TUTOR_CHARS);
+      const more = ctx.short && !ctx.isLast;
+      const en = clipSentence(orElse(o.en, 800, ctx.isLast ? 'Thanks, that was a good class. See you next time!' : more ? MORE_FALLBACK.en : CHAT_FALLBACK.en), ctx.isLast ? 140 : MAX_TUTOR_CHARS);
       // Anti-robot: si repite el arranque de un turno anterior se reintenta una vez (la 2ª vez se acepta)
       if (ctx.attempt === 0 && !ctx.isLast && repeatsOpener(en, ctx.recentTutor)) throw bad();
       const faults = cleanTurnFaults(o.faults);
@@ -551,7 +566,7 @@ Return JSON: {"understood": true, "en": "", "es": "", "faults": [], "spoken": nu
       return {
         understood: true,
         en,
-        es: orElse(o.es, 700, ctx.short && !ctx.isLast ? MORE_FALLBACK.es : CHAT_FALLBACK.es),
+        es: orElse(o.es, 700, more ? MORE_FALLBACK.es : CHAT_FALLBACK.es),
         faults,
         correction: spoken == null ? null : faults[spoken],
         difficulty: DIFFICULTY.includes(o.difficulty) ? o.difficulty : 'same',
@@ -953,6 +968,9 @@ export function parseJsonLoose(text) {
   }
 }
 
+// Fallos transitorios del proveedor (salida rara, timeout, 5xx): se rescatan; claves, cuota y limites NO
+const rescuable = (e) => e instanceof HttpError && ['upstream_timeout', 'upstream_error'].includes(e.code);
+
 async function runTask(env, task, body) {
   const built = task.build(body);
   let lastError;
@@ -969,10 +987,19 @@ async function runTask(env, task, body) {
       return task.validate(parseJsonLoose(text), built);
     } catch (e) {
       lastError = e;
-      if (!(e instanceof HttpError) || e.code !== 'bad_model_output') throw e; // solo reintenta salidas mal formadas
+      if (!(e instanceof HttpError) || e.code !== 'bad_model_output') {
+        if (rescuable(e)) break;
+        throw e;
+      }
     }
   }
-  throw lastError;
+  // Red de seguridad: nunca se muestra un error tecnico en el turno; se construye una respuesta natural de rescate
+  built.attempt = 1;
+  try {
+    return task.validate({}, built);
+  } catch {
+    throw lastError;
+  }
 }
 
 // ── sesiones: token firmado + topes diarios/mensuales (KV opcional) ──

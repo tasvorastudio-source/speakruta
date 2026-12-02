@@ -21,20 +21,23 @@ export default function DiagnosisChat({ onComplete, onMicBlocked, micEpoch, init
   const [attempt, setAttempt] = useState(0);
   const startedRef = useRef(false);
   const retryRef = useRef(null);
+  const triesRef = useRef(0); // intentos ya hechos con la pregunta en curso (el tutor anima a hablar más solo una vez)
 
   const request = async (hist, pending) => {
     retryRef.current = () => request(hist, pending);
     setLoading(true);
     setError(null);
     try {
-      const r = await callTutor('diagnosis_turn', { history: hist, pending });
+      const r = await callTutor('diagnosis_turn', { history: hist, pending, tries: triesRef.current });
       if (!r.understood) {
+        triesRef.current += 1;
         // No se avanza: el tutor dice con naturalidad que no ha entendido y pide repetir.
         setSay({ en: r.en, es: r.es, clarify: true });
         setAttempt((a) => a + 1);
         setLoading(false);
         return;
       }
+      triesRef.current = 0;
       if (pending) {
         const accepted = [...hist, { ...pending, vocab: r.vocab }];
         setVocabNote(r.vocab);
