@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { submitContact, isValidEmail, isValidPhone } from '../lib/contacts';
-import { PRO_PRICE, PRO_SESSIONS } from '../config';
+import { submitContact, isValidEmail } from '../lib/contacts';
+import { PRO_PRICE, PRO_SESSIONS, KEYS } from '../config';
 import { Check, Close } from './Icons';
 
 const PERKS = [
@@ -12,7 +12,6 @@ const PERKS = [
 
 // Plan Pro (modo validación): sin cobros, solo acceso anticipado. Lista privada.
 export default function ProPaywallCard({ onClose, routeLabel, nextSession, nextTitle, onPrivacy }) {
-  const [channel, setChannel] = useState('email');
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,22 +30,22 @@ export default function ProPaywallCard({ onClose, routeLabel, nextSession, nextT
 
   const submit = async (e) => {
     e.preventDefault();
-    const valid = channel === 'email' ? isValidEmail(value) : isValidPhone(value);
-    if (!valid) {
-      setError(
-        channel === 'email'
-          ? 'Revisa tu email (por ejemplo, nombre@correo.com).'
-          : 'Escribe tu WhatsApp con prefijo, por ejemplo +34 600 123 456.',
-      );
+    if (!isValidEmail(value)) {
+      setError('Revisa tu email (por ejemplo, nombre@correo.com).');
       return;
     }
     setError('');
     setBusy(true);
+    try {
+      localStorage.setItem(KEYS.lastEmail, value.trim());
+    } catch {
+      /* nada */
+    }
     await submitContact({
-      source: 'acceso-anticipado',
-      channel,
+      source: 'compra-confirmada',
+      channel: 'email',
       contact: value,
-      extra: { plan: `Pro ${PRO_PRICE}`, ruta: routeLabel || '' },
+      extra: { plan: `Pro ${PRO_PRICE}`, sesiones_mes: String(PRO_SESSIONS), ruta: routeLabel || '' },
     });
     setBusy(false);
     setDone(true);
@@ -76,11 +75,9 @@ export default function ProPaywallCard({ onClose, routeLabel, nextSession, nextT
               <Check width={34} height={34} />
             </span>
             <h2 id="pro-title" className="text-2xl font-extrabold">
-              ¡Plaza reservada!
+              ¡Plaza confirmada!
             </h2>
-            <p className="text-soft">
-              Ya estás en nuestra lista prioritaria de acceso anticipado. Te escribiremos muy pronto para activar tu cuenta.
-            </p>
+            <p className="text-soft">Te enviamos tu enlace de activación en menos de 24h.</p>
             <button type="button" onClick={onClose} className="btn-primary w-full">
               Volver
             </button>
@@ -88,18 +85,21 @@ export default function ProPaywallCard({ onClose, routeLabel, nextSession, nextT
         ) : (
           <div className="space-y-5">
             <header className="space-y-2 pr-8">
-              <p className="chip">Plan Pro · Acceso anticipado</p>
+              <p className="chip">Resumen de tu suscripción</p>
               <h2 id="pro-title" className="text-2xl font-extrabold leading-tight">
                 Sigue con la Sesión #{nextSession} y todas las que vienen
               </h2>
             </header>
 
-            <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4">
-              <p className="font-display text-4xl font-extrabold text-gradient">{PRO_PRICE}</p>
-              <p className="mt-1 text-sm">
-                Como tener el mejor profesor particular disponible 24/7, sin vergüenza ni juicios para contarle lo que quieras, por menos de lo que cuesta media clase presencial ({PRO_PRICE}).
+            <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4" data-testid="checkout-summary">
+              <dl className="space-y-1.5 text-sm">
+                <div className="flex justify-between gap-3"><dt className="font-bold">Plan Pro</dt><dd className="font-bold">{PRO_PRICE}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-soft">Incluye</dt><dd>{PRO_SESSIONS} clases/mes</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-soft">Compromiso</dt><dd>Sin permanencia</dd></div>
+              </dl>
+              <p className="mt-2 border-t border-primary/20 pt-2 text-sm">
+                Como tener el mejor profesor particular disponible 24/7, sin vergüenza ni juicios para contarle lo que quieras, por menos de lo que cuesta media clase presencial.
               </p>
-              <p className="mt-1 text-sm font-semibold">Sin cobros anuales sorpresa de 60 € o 125 €. Pagas mes a mes y cancelas en 1 clic.</p>
               <ul className="mt-3 space-y-1.5 text-sm">
                 {PERKS.map((p) => (
                   <li key={p} className="flex items-start gap-2">
@@ -111,48 +111,25 @@ export default function ProPaywallCard({ onClose, routeLabel, nextSession, nextT
             </div>
 
             <form onSubmit={submit} noValidate className="space-y-3">
-              <div className="grid grid-cols-2 gap-1 rounded-2xl bg-bg p-1" role="tablist" aria-label="Cómo quieres que te avisemos">
-                {[
-                  ['email', 'Email'],
-                  ['whatsapp', 'WhatsApp'],
-                ].map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={channel === id}
-                    onClick={() => {
-                      setChannel(id);
-                      setValue('');
-                      setError('');
-                    }}
-                    className={`rounded-xl py-2 text-sm font-semibold transition ${
-                      channel === id ? 'bg-surface text-primary shadow-card' : 'text-soft'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
               <label className="block">
-                <span className="sr-only">{channel === 'email' ? 'Tu email' : 'Tu WhatsApp'}</span>
+                <span className="sr-only">Tu email</span>
                 <input
-                  type={channel === 'email' ? 'email' : 'tel'}
-                  inputMode={channel === 'email' ? 'email' : 'tel'}
-                  autoComplete={channel === 'email' ? 'email' : 'tel'}
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
                   value={value}
                   onChange={(e) => setValue(e.target.value)}
-                  placeholder={channel === 'email' ? 'tucorreo@ejemplo.com' : '+34 600 123 456'}
+                  placeholder="tucorreo@ejemplo.com"
                   className="field"
                   aria-invalid={Boolean(error)}
                 />
               </label>
               {error && <p className="text-sm font-medium text-berry">{error}</p>}
               <button type="submit" disabled={busy} className="btn-primary w-full text-base">
-                {busy ? 'Reservando…' : 'Activar mi plaza de acceso anticipado'}
+                {busy ? 'Confirmando…' : `Confirmar suscripción (${PRO_PRICE})`}
               </button>
               <p className="text-center text-xs text-soft">
-                No se cobra nada ahora. Solo usaremos tu contacto para avisarte del lanzamiento (
+                Hoy no se cobra nada: recibirás tu enlace de activación por email. Cancela cuando quieras (
                 <button type="button" onClick={onPrivacy} className="font-semibold text-primary underline underline-offset-2">
                   Política de Privacidad
                 </button>

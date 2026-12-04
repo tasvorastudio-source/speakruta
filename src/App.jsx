@@ -25,6 +25,7 @@ import ProPaywallCard from './components/ProPaywallCard';
 import PrivacyModal from './components/PrivacyModal';
 import MicGate from './components/MicGate';
 import TutorErrorCard from './components/TutorErrorCard';
+import QuotaNotice from './components/QuotaNotice';
 import { ThinkingBubble } from './components/TutorBubble';
 import { Arrow, Bolt, Globe, Lock } from './components/Icons';
 
@@ -104,8 +105,10 @@ function Intro({ onStart, busy, slow, error, errorCode, onPro, onPrivacy }) {
 
         {error && !busy && (
           <div role="alert" className="mx-auto max-w-md space-y-2 rounded-2xl bg-berry/10 px-4 py-3 text-sm" data-testid="start-error">
-            <p className="font-medium text-berry">{error}</p>
-            {String(errorCode || '').startsWith('limit_') ? (
+            {errorCode !== 'upstream_quota' && <p className="font-medium text-berry">{error}</p>}
+            {errorCode === 'upstream_quota' ? (
+              <QuotaNotice />
+            ) : String(errorCode || '').startsWith('limit_') ? (
               <button type="button" onClick={onPro} className="btn-primary !min-h-[40px] !px-4 !py-2 text-sm" data-testid="unlock-pro">
                 Desbloquear Plan Pro · {PRO_PRICE}
               </button>

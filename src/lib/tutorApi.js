@@ -56,7 +56,7 @@ export function friendlyError(code) {
     case 'upstream_auth':
       return 'El tutor IA todavía no está configurado en este servidor.';
     case 'upstream_quota':
-      return 'El servicio de IA ha agotado su saldo. Inténtalo más tarde.';
+      return '¡Hemos llenado todas las plazas gratuitas de hoy por alta demanda! Déjanos tu email abajo para darte acceso prioritario.';
     case 'rate_limited':
       return 'Hay mucha gente hablando con el tutor ahora mismo. Espera unos segundos y reintenta.';
     case 'timeout':

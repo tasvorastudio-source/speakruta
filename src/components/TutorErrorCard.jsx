@@ -1,7 +1,9 @@
 import { friendlyError } from '../lib/tutorApi';
 import { Repeat } from './Icons';
+import QuotaNotice from './QuotaNotice';
 
 export default function TutorErrorCard({ error, onRetry, onPro }) {
+  if (error?.code === 'upstream_quota') return <QuotaNotice />;
   const limited = String(error?.code || '').startsWith('limit_') && onPro;
   if (limited) {
     return (

@@ -27,6 +27,8 @@ const TIPO = {
   diagnostico: 'Diagnostico_Gratis',
   'acceso-anticipado': 'Interes_Plan_Pro_7_99',
   'interes-plan-pro': 'Interes_Plan_Pro_7_99',
+  'compra-confirmada': 'INTENCION_COMPRA_CONFIRMADA',
+  'plazas-agotadas': 'Lista_Espera_Prioritaria',
 };
 
 async function post(entry) {
